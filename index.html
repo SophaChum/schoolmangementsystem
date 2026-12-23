@@ -185,12 +185,40 @@
           <div class="divider"></div>
           <div class="hint" id="attSummary"></div>
         </div>
-        <div class="card" style="border-color:#bfdbfe;background:linear-gradient(180deg,#f8fbff,#fff)">
-          <div class="card-h"><span class="icon" data-icon="download" style="color:var(--primary)"></span><div><h2>នាំចេញវត្តមានទៅ Excel</h2></div></div>
-          <div class="toolbar" style="margin-bottom:0">
-            <button class="btn" id="xlsToday"><span class="icon" data-icon="calendar"></span>ថ្ងៃនេះ</button>
-            <button class="btn" id="xlsMonth"><span class="icon" data-icon="file"></span>ខែនេះ (សង្ខេបម៉ោង)</button>
-            <button class="btn" id="xlsAll"><span class="icon" data-icon="database"></span>ទាំងអស់</button>
+        <div class="card attendance-export-card">
+          <div class="card-h">
+            <span class="attendance-export-icon"><span class="icon" data-icon="download"></span></span>
+            <div>
+              <h2>នាំចេញវត្តមានទៅ Excel</h2>
+              <p class="sub">ជ្រើសរើសរយៈពេលដែលត្រូវនាំចេញ</p>
+            </div>
+          </div>
+          <div class="attendance-export-grid">
+            <div class="attendance-export-option">
+              <div>
+                <h3 class="attendance-export-title">វត្តមានថ្ងៃនេះ</h3>
+                <p class="attendance-export-description">នាំចេញតាមកាលបរិច្ឆេទដែលបានជ្រើសរើសខាងលើ</p>
+              </div>
+              <button class="btn" id="xlsToday"><span class="icon" data-icon="calendar"></span>នាំចេញ</button>
+            </div>
+            <div class="attendance-export-option" id="monthExportControls">
+              <div>
+                <h3 class="attendance-export-title">វត្តមានប្រចាំខែ</h3>
+                <p class="attendance-export-description">ជ្រើសរើសខែដែលអ្នកចង់ទាញយក</p>
+              </div>
+              <div class="attendance-export-month">
+                <label for="attendanceExportMonth">ខែ</label>
+                <input type="month" class="input" id="attendanceExportMonth">
+                <button class="btn primary" id="xlsMonth"><span class="icon" data-icon="file"></span>នាំចេញ</button>
+              </div>
+            </div>
+            <div class="attendance-export-option">
+              <div>
+                <h3 class="attendance-export-title">ប្រវត្តិវត្តមានទាំងអស់</h3>
+                <p class="attendance-export-description">នាំចេញទិន្នន័យវត្តមានដែលបានកត់ត្រាទាំងអស់</p>
+              </div>
+              <button class="btn" id="xlsAll"><span class="icon" data-icon="database"></span>នាំចេញ</button>
+            </div>
           </div>
         </div>
       </section>
@@ -287,7 +315,7 @@
         <div class="card">
           <div class="card-h"><span class="icon" data-icon="mail" style="color:var(--primary)"></span><div><h2>ការកំណត់លិខិតអញ្ជើញ</h2></div></div>
           <div class="row">
-            <div class="field"><label>ចំនួនម៉ោងអវត្តមានអប្បបរមា</label><input type="number" class="input" id="letterThreshold" min="1" value="14"></div>
+            <div class="field"><label>ចំនួនម៉ោងអវត្តមានអប្បបរមាក្នុងខែដែលបានជ្រើស</label><input type="number" class="input" id="letterThreshold" min="1" value="14"></div>
             <div class="field"><label>ប្រភេទដែលរាប់បញ្ចូល</label>
               <select class="input" id="letterScope">
                 <option value="A">អវត្តមាន (A) ប៉ុណ្ណោះ</option>
@@ -319,10 +347,14 @@
         </div>
         <div class="card">
           <div class="card-h"><span class="icon" data-icon="alert" style="color:var(--danger)"></span><div><h2>សិស្សដែលត្រូវអញ្ជើញ</h2></div></div>
+          <div class="letters-month-filter">
+            <label for="letterMonth">ខែ/ឆ្នាំសម្រាប់របាយការណ៍វត្តមាន</label>
+            <input type="month" class="input" id="letterMonth">
+          </div>
           <div class="table-wrap">
             <table data-stack><thead><tr><th>សិស្ស</th><th>លេខសម្គាល់</th><th>អាណាព្យាបាល</th><th>អវត្តមាន</th><th>ចំនួនថ្ងៃ</th><th>សកម្មភាព</th></tr></thead><tbody id="letterCandidates"></tbody></table>
           </div>
-          <div id="letterEmpty" class="empty" hidden><span class="icon" data-icon="check"></span><div>គ្មានសិស្សណាម្នាក់អវត្តមានលើសកម្រិតដែលបានកំណត់ទេ។</div></div>
+          <div id="letterEmpty" class="empty" hidden><span class="icon" data-icon="check"></span><div>គ្មានសិស្សណាម្នាក់អវត្តមានលើសកម្រិតសម្រាប់ខែដែលបានជ្រើសរើសទេ។</div></div>
         </div>
       </section>
 
@@ -373,6 +405,26 @@
       <button class="btn primary" id="modalSave"><span class="icon" data-icon="save"></span>រក្សាទុក</button>
     </div>
   </div>
+</div>
+
+<div class="overlay" id="classOverlay">
+  <form class="modal" id="createClassForm">
+    <div class="modal-head">
+      <h3>បង្កើតថ្នាក់ថ្មី</h3>
+      <button class="btn icon-only sm" type="button" id="classModalClose" aria-label="បិទ"><span class="icon" data-icon="x"></span></button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" style="margin-bottom:14px">បង្កើតថ្នាក់ថ្មីមួយសម្រាប់គ្រប់គ្រងសិស្ស និងវត្តមានដាច់ដោយឡែក។</p>
+      <div class="field" style="margin-bottom:0">
+        <label for="newClassName">ឈ្មោះថ្នាក់ *</label>
+        <input class="input" id="newClassName" name="className" maxlength="80" placeholder="ឧ. ថ្នាក់ទី ៧ ក" required>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" id="classModalCancel">បោះបង់</button>
+      <button class="btn primary" type="submit" id="createClassBtn"><span class="icon" data-icon="plus"></span>បង្កើតថ្នាក់</button>
+    </div>
+  </form>
 </div>
 
 <div class="overlay" id="letterOverlay">

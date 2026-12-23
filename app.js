@@ -151,8 +151,8 @@ function describeDay(dateStr){
 function defaultData(){
   return {
     meta: {
-      version: 3, schoolName:'', className:'', lastBackup:null,
-      grading: { divisor: 14.4, maxAvg: 50 },
+      version: 4, schoolName:'', className:'', lastBackup:null,
+      grading: { divisor: 9.7, maxAvg: 50 },
       honorSchool: 'វិទ្យាល័យសម្តេចក្រុមព្រះ...អង្គរនាប', teacherName: 'ជុំ សុផា', honorPlace: 'វិ.អង្គរនាប',
       schedule: { saturday: true, afternoon: true },
       letter: {
@@ -173,12 +173,15 @@ function defaultData(){
   };
 }
 function normalize(raw){
+  const storedVersion = Number(raw && raw.meta && raw.meta.version) || 0;
   const base = defaultData();
   const d = Object.assign({}, base, raw || {});
   d.meta = Object.assign({}, base.meta, raw && raw.meta ? raw.meta : {});
   d.meta.schedule = Object.assign({}, base.meta.schedule, (raw && raw.meta && raw.meta.schedule) || {});
   d.meta.letter = Object.assign({}, base.meta.letter, (raw && raw.meta && raw.meta.letter) || {});
   d.meta.grading = Object.assign({}, base.meta.grading, (raw && raw.meta && raw.meta.grading) || {});
+  if(storedVersion < 4 && Number(d.meta.grading.divisor) === 14.4) d.meta.grading.divisor = 9.7;
+  d.meta.version = 4;
   ['students','subjects','assessments','notes','tests'].forEach(k => { if(!Array.isArray(d[k])) d[k] = []; });
   ['scores','attendance','testScores'].forEach(k => { if(!d[k] || typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {}; });
   d.students = d.students.filter(s => s && typeof s === 'object').map(s => Object.assign({ id: uid() }, s));
@@ -263,13 +266,13 @@ function findStudent(id){ return DB.students.find(s => s.id === id); }
 const GRADE_STEPS = [['A', 0.9], ['B', 0.8], ['C', 0.7], ['D', 0.6], ['E', 0.5]];   // below 0.5 → F
 function gradingCfg(){
   const g = (DB.meta && DB.meta.grading) || {};
-  return { divisor: Number(g.divisor) > 0 ? Number(g.divisor) : 14.4, maxAvg: Number(g.maxAvg) > 0 ? Number(g.maxAvg) : 50 };
+  return { divisor: Number(g.divisor) > 0 ? Number(g.divisor) : 9.7, maxAvg: Number(g.maxAvg) > 0 ? Number(g.maxAvg) : 50 };
 }
 function round2(x){ return Math.round((x + Number.EPSILON) * 100) / 100; }
 function gradeFromAverage(avg){
   if(avg == null) return '—';
   const m = gradingCfg().maxAvg;
-  for(const [g, f] of GRADE_STEPS){ if(avg >= m * f - 1e-9) return g; }
+  for(const [g, f] of GRADE_STEPS){ if(avg >= m * f) return g; }
   return 'F';
 }
 function gradeClass(g){ return g === 'A' || g === 'B' || g === 'C' ? 'p' : g === 'D' || g === 'E' ? 'l' : g === 'F' ? 'a' : 'gray'; }
@@ -332,9 +335,10 @@ function setStudentDayRange(sid, dateStr, periods, status){
   if(!Object.keys(DB.attendance[dateStr]).length) delete DB.attendance[dateStr];
 }
 
-function absenceHoursFor(sid, scope){
+function absenceHoursFor(sid, scope, month){
   let hours = 0;
   for(const date in DB.attendance){
+    if(month && date.slice(0, 7) !== month) continue;
     const day = DB.attendance[date][sid];
     if(!day) continue;
     for(const p in day){
@@ -344,9 +348,10 @@ function absenceHoursFor(sid, scope){
   }
   return hours;
 }
-function absenceDetailsFor(sid, scope){
+function absenceDetailsFor(sid, scope, month){
   const details = [];
   for(const date in DB.attendance){
+    if(month && date.slice(0, 7) !== month) continue;
     const day = DB.attendance[date][sid];
     if(!day) continue;
     let hours = 0;
@@ -381,7 +386,8 @@ function letterGrade(pct){ return pct == null ? '—' : gradeFromAverage(pct / 1
 /* ===================== UI STATE & ROUTER ===================== */
 const UI = {
   tab: 'dashboard', studentSearch: '', attDate: todayStr(),
-  activeTest: '', noteFilter: 'all', editingStudentId: null, letterStudentId: null
+  activeTest: '', noteFilter: 'all', editingStudentId: null, letterStudentId: null,
+  letterMonth: todayStr().slice(0, 7)
 };
 const TAB_META = {
   dashboard:  { title:'ផ្ទាំងគ្រប់គ្រង',   sub:'ទិដ្ឋភាពទូទៅនៃសាលា' },
@@ -915,6 +921,7 @@ function letterCfg(){
 
 function renderLetters(){
   const L = DB.meta.letter, cfg = letterCfg();
+  $('#letterMonth').value = UI.letterMonth;
   $('#letterThreshold').value = L.threshold;
   $('#letterScope').value = L.scope;
   $('#letterMeetDate').value = L.meetingDate || tomorrowStr();
@@ -933,10 +940,12 @@ function renderLetters(){
 
   const threshold = Number(L.threshold) || 14;
   const scope = L.scope || 'A';
+  const month = UI.letterMonth;
   const rows = [];
   studentsSorted().forEach(s => {
-    const hours = absenceHoursFor(s.id, scope);
-    if(hours >= threshold) rows.push({ s, hours, days: absenceDetailsFor(s.id, scope).length });
+    const details = absenceDetailsFor(s.id, scope, month);
+    const hours = details.reduce((total, day) => total + day.hours, 0);
+    if(hours >= threshold) rows.push({ s, hours, days: details.length });
   });
   $('#letterCandidates').innerHTML = rows.map(r => {
     return '<tr><td><b>' + esc(r.s.name) + '</b></td><td>' + esc(r.s.studentNo || '—') + '</td><td>' + esc(r.s.guardian || '—') + '</td>' +
@@ -1002,7 +1011,7 @@ function absenceMonthText(details){
 function buildLetter(studentId){
   const s = findStudent(studentId); if(!s) return '';
   const L = DB.meta.letter, cfg = letterCfg();
-  const details = absenceDetailsFor(s.id, L.scope || 'A');
+  const details = absenceDetailsFor(s.id, L.scope || 'A', UI.letterMonth);
   const totalHours = details.reduce((a, d) => a + d.hours, 0);
   const days = details.length;
 
@@ -1089,7 +1098,15 @@ function exportAttendanceToday(){
 }
 
 function exportAttendanceMonth(){
-  const now = new Date(); const year = now.getFullYear(); const month = now.getMonth();
+  if(currentRole !== 'admin' && currentRole !== 'teacher'){
+    toast('មុខងារនេះសម្រាប់តែអ្នកគ្រប់គ្រង និងគ្រូប៉ុណ្ណោះ។', true); return;
+  }
+  const selectedMonth = $('#attendanceExportMonth').value;
+  const match = /^(\d{4})-(\d{2})$/.exec(selectedMonth);
+  if(!match || Number(match[2]) < 1 || Number(match[2]) > 12){
+    toast('សូមជ្រើសរើសខែដែលត្រូវនាំចេញ។', true); return;
+  }
+  const year = Number(match[1]); const month = Number(match[2]) - 1;
   const monthKh = KHMER_MONTHS[month]; const daysInMonth = new Date(year, month + 1, 0).getDate(); const list = studentsSorted();
   const dayCols = [];
   for(let d = 1; d <= daysInMonth; d++){
@@ -1202,6 +1219,44 @@ function saveStudentFromModal(){
   if(UI.editingStudentId){ const s = findStudent(UI.editingStudentId); if(s) Object.assign(s, data); toast('បានកែសិស្ស'); }
   else { DB.students.push(Object.assign({ id: uid(), createdAt: new Date().toISOString() }, data)); toast('បានបន្ថែមសិស្ស'); }
   saveDB(); closeModal(); render();
+}
+function openCreateClassModal(){
+  if(currentRole !== 'admin'){ toast('មុខងារនេះសម្រាប់តែអ្នកគ្រប់គ្រងប៉ុណ្ណោះ។', true); return; }
+  $('#newClassName').value = '';
+  $('#classOverlay').classList.add('open');
+  setTimeout(() => $('#newClassName').focus(), 40);
+}
+function closeCreateClassModal(){ $('#classOverlay').classList.remove('open'); }
+async function createClass(e){
+  e.preventDefault();
+  if(currentRole !== 'admin'){ toast('មុខងារនេះសម្រាប់តែអ្នកគ្រប់គ្រងប៉ុណ្ណោះ។', true); return; }
+  const name = $('#newClassName').value.trim();
+  if(!name){ toast('សូមបញ្ចូលឈ្មោះថ្នាក់។', true); $('#newClassName').focus(); return; }
+  if(!supabaseClient || !currentUser){ toast('សូមចូលប្រើប្រាស់ប្រព័ន្ធជាមុនសិន។', true); return; }
+
+  const button = $('#createClassBtn');
+  button.disabled = true;
+  try {
+    const classData = currentClassId ? defaultData() : normalize(DB);
+    classData.meta.className = name;
+    const { data, error } = await supabaseClient
+      .from('classes')
+      .insert({ name, data: classData })
+      .select('id')
+      .single();
+    if(error) throw error;
+    if(!data || !data.id) throw new Error('The new class was created without a returned ID.');
+
+    currentClassId = data.id;
+    closeCreateClassModal();
+    toast('បានបង្កើតថ្នាក់ ' + name + ' រួចរាល់');
+    await loadDataFromCloud();
+  } catch(error) {
+    console.error(error);
+    toast('មិនអាចបង្កើតថ្នាក់ថ្មីបានទេ: ' + (error.message || String(error)), true);
+  } finally {
+    button.disabled = false;
+  }
 }
 function deleteStudent(id){
   const s = findStudent(id); if(!s) return;
@@ -1382,6 +1437,9 @@ function setupEventListeners(){
   $('#modalClose').addEventListener('click', closeModal);
   $('#modalCancel').addEventListener('click', closeModal);
   $('#modalSave').addEventListener('click', saveStudentFromModal);
+  $('#classModalClose').addEventListener('click', closeCreateClassModal);
+  $('#classModalCancel').addEventListener('click', closeCreateClassModal);
+  $('#createClassForm').addEventListener('submit', createClass);
   $('#studentSearch').addEventListener('input', e => { UI.studentSearch = e.target.value; renderStudents(); });
   $('#studentsBody').addEventListener('click', e => {
     const ed = e.target.closest('[data-edit]'); const del = e.target.closest('[data-del]'); const let_ = e.target.closest('[data-letter]');
@@ -1542,6 +1600,10 @@ function setupEventListeners(){
 
   // Parent invitation letters
   $('#letterSaveBtn').addEventListener('click', saveLetterSettings);
+  $('#letterMonth').addEventListener('change', e => {
+    UI.letterMonth = e.target.value || todayStr().slice(0, 7);
+    renderLetters();
+  });
   $('#letterCandidates').addEventListener('click', e => {
     const b = e.target.closest('[data-genletter]'); if(b) openLetter(b.dataset.genletter);
   });
@@ -1656,9 +1718,25 @@ async function loadDataFromCloud() {
 
   // 2. Determine which class to load
   if (currentRole === 'admin') {
-    const { data: allClasses } = await supabaseClient.from('classes').select('id, name').order('name');
-    if (!allClasses || !allClasses.length) {
-      toast('មិនទាន់មានថ្នាក់រៀនក្នុងប្រព័ន្ធទេ', true);
+    const { data: allClasses, error: classesErr } = await supabaseClient.from('classes').select('id, name').order('name');
+    if(classesErr){
+      console.error(classesErr);
+      toast('មិនអាចទាញយកបញ្ជីថ្នាក់បានទេ', true);
+      setSyncStatus('error');
+      return;
+    }
+    if(!allClasses || !allClasses.length){
+      currentClassId = null;
+      renderAdminClassSwitcher([]);
+      DB = defaultData();
+      $('#loginScreen').style.display = 'none';
+      $('#appContainer').style.display = 'flex';
+      setSyncStatus('saved');
+      fillIcons();
+      $('#attDate').value = UI.attDate;
+      $('#attendanceExportMonth').value = todayStr().slice(0, 7);
+      go('dashboard');
+      toast('មិនទាន់មានថ្នាក់ទេ។ ចុច + ដើម្បីបង្កើតថ្នាក់ថ្មី។');
       return;
     }
     currentClassId = currentClassId || allClasses[0].id;
@@ -1692,6 +1770,7 @@ async function loadDataFromCloud() {
   setSyncStatus('saved');
   fillIcons();
   $('#attDate').value = UI.attDate;
+  $('#attendanceExportMonth').value = todayStr().slice(0, 7);
 
   // 4. Send Class Monitor straight to Attendance; others to Dashboard
   go(currentRole === 'monitor' ? 'attendance' : 'dashboard');
@@ -1709,8 +1788,25 @@ function renderAdminClassSwitcher(classes) {
     });
     $('.topbar-actions').prepend(sel);
   }
-  sel.innerHTML = classes.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
-  sel.value = currentClassId;
+  sel.innerHTML = classes.length
+    ? classes.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')
+    : '<option value="">គ្មានថ្នាក់</option>';
+  sel.disabled = !classes.length;
+  sel.value = currentClassId || '';
+
+  let addButton = $('#adminAddClassBtn');
+  if(!addButton){
+    addButton = document.createElement('button');
+    addButton.type = 'button';
+    addButton.id = 'adminAddClassBtn';
+    addButton.className = 'btn sm admin-add-class-btn';
+    addButton.title = 'បង្កើតថ្នាក់ថ្មី';
+    addButton.setAttribute('aria-label', 'បង្កើតថ្នាក់ថ្មី');
+    addButton.innerHTML = '<span class="icon" data-icon="plus"></span><span>ថ្នាក់ថ្មី</span>';
+    addButton.addEventListener('click', openCreateClassModal);
+    sel.after(addButton);
+    fillIcons(addButton);
+  }
 }
 // Check session on boot
 async function checkSession() {
