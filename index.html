@@ -70,7 +70,7 @@
       <button class="nav-item" data-tab="students"><span class="icon" data-icon="users"></span><span>សិស្ស</span></button>
       <button class="nav-item" data-tab="attendance"><span class="icon" data-icon="calendar"></span><span>វត្តមាន</span></button>
       <button class="nav-item" data-tab="grades"><span class="icon" data-icon="award"></span><span>ពិន្ទុ</span></button>
-      <button class="nav-item" data-tab="notes"><span class="icon" data-icon="note"></span><span>កំណត់ចំណាំ</span></button>
+      <button class="nav-item" data-tab="notes"><span class="icon" data-icon="note"></span><span>សម្ភារៈ និងកិច្ចការបង្រៀន</span></button>
       <button class="nav-item" data-tab="letters"><span class="icon" data-icon="mail"></span><span>អញ្ជើញមាតាបិតា</span></button>
       <button class="nav-item" data-tab="backup"><span class="icon" data-icon="database"></span><span>បម្រុងទុក</span></button>
     </nav>
@@ -110,8 +110,8 @@
         </div>
         <div class="grid grid-2">
           <div class="card">
-            <div class="card-h"><span class="icon" data-icon="note" style="color:var(--primary)"></span><div><h2>កំណត់ចំណាំថ្មីៗ</h2></div></div>
-            <div class="sub">ការសង្កេត និងការតាមដានចុងក្រោយ</div>
+            <div class="card-h"><span class="icon" data-icon="note" style="color:var(--primary)"></span><div><h2>សម្ភារៈ និងកិច្ចការបង្រៀន</h2></div></div>
+            <div class="sub">ផែនការមេរៀន កាលវិភាគ សម្ភារៈ និងកិច្ចការដែលត្រូវធ្វើ</div>
             <div id="dashNotes"></div>
           </div>
           <div class="card">
@@ -294,19 +294,19 @@
 
       <!-- NOTES -->
       <section class="tab" id="tab-notes">
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="plus" style="color:var(--primary)"></span><div><h2>បន្ថែមកំណត់ចំណាំ</h2></div></div>
-          <div class="row">
-            <div class="field"><label>សិស្ស</label><select class="input" id="noteStudent"></select></div>
-            <div class="field"><label>កាលបរិច្ឆេទ</label><input type="date" class="input" id="noteDate"></div>
+        <div class="card teaching-materials-card">
+          <div class="card-h">
+            <span class="icon" data-icon="note" style="color:var(--primary)"></span>
+            <div><h2>សម្ភារៈ និងកិច្ចការបង្រៀន</h2><p class="sub" style="margin-top:0">ផែនការមេរៀន កាលវិភាគ សម្ភារៈ និងកិច្ចការបង្រៀន</p></div>
           </div>
-          <div class="field"><label>កំណត់ចំណាំ</label><textarea class="input" id="noteText" rows="3" placeholder="តើមានអ្វីកើតឡើង?"></textarea></div>
-          <button class="btn primary" id="addNoteBtn"><span class="icon" data-icon="save"></span>រក្សាទុក</button>
-        </div>
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="note" style="color:var(--primary)"></span><div><h2>កំណត់ត្រាចំណាំ</h2></div></div>
-          <div class="toolbar" style="margin-bottom:10px"><select class="input" id="noteFilter" style="max-width:240px"></select></div>
-          <div id="notesList"></div>
+          <div class="toolbar teaching-desk-toolbar" aria-label="Teaching Desk sections">
+            <button class="btn td-view active" type="button" data-td-view="today"><span class="icon" data-icon="dashboard"></span><span>ថ្ងៃនេះ</span></button>
+            <button class="btn td-view" type="button" data-td-view="calendar"><span class="icon" data-icon="calendar"></span><span>ប្រតិទិន</span></button>
+            <button class="btn td-view" type="button" data-td-view="classes"><span class="icon" data-icon="users"></span><span>ថ្នាក់រៀន</span></button>
+            <button class="btn td-view" type="button" data-td-view="library"><span class="icon" data-icon="file"></span><span>សម្ភារៈបង្រៀន</span></button>
+            <button class="btn td-view" type="button" data-td-view="todo"><span class="icon" data-icon="check"></span><span>កិច្ចការដែលត្រូវធ្វើ</span></button>
+          </div>
+          <iframe id="teachingDeskFrame" title="Teaching Desk" src="teaching_desk.html"></iframe>
         </div>
       </section>
 

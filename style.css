@@ -83,6 +83,29 @@
   .public-score-bar{height:6px;border-radius:999px;background:#eef2f7;overflow:hidden}
   .public-score-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#4f46e5,#22c55e)}
   .public-no-scores{grid-column:1/-1;color:var(--muted)}
+  .dash-teaching-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:4px}
+  .dash-td-section h3{font-size:14px;margin:0 0 8px;color:var(--ink)}
+  .dash-td-row,.dash-td-task{display:flex;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .dash-td-row:last-child,.dash-td-task:last-child{border-bottom:0}
+  .dash-td-row small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+  .dash-td-dot{width:8px;height:8px;margin-top:7px;border-radius:50%;background:var(--primary);flex:0 0 auto}
+  .dash-td-check{display:grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--success-soft);color:#047857;font-size:12px;flex:0 0 auto}
+  .dash-td-empty{padding:8px 0;color:var(--muted);font-size:13px}
+  @media (max-width:700px){.dash-teaching-summary{grid-template-columns:1fr;gap:12px}}
+  .teaching-materials-card{overflow:hidden}
+  .teaching-desk-toolbar{display:flex;gap:10px;margin-bottom:16px;align-items:stretch;flex-wrap:wrap}
+  .teaching-desk-toolbar .td-view{flex:1 1 140px;min-height:46px;gap:8px;padding:10px 14px;justify-content:center;text-align:center;background:var(--card);color:var(--ink);border:1px solid var(--line-strong);font-size:14px;font-weight:600}
+  .teaching-desk-toolbar .td-view .icon{width:19px;height:19px;transition:transform .18s ease,color .18s ease}
+  .teaching-desk-toolbar .td-view.active,.teaching-desk-toolbar .td-view:hover{background:var(--primary);border-color:var(--primary);color:#fff}
+  .teaching-desk-toolbar .td-view.active .icon,.teaching-desk-toolbar .td-view:hover .icon{color:#fff;transform:scale(1.12)}
+  .teaching-desk-toolbar .td-view:active .icon{transform:scale(.94)}
+  #teachingDeskFrame{display:block;width:100%;height:820px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+  @media (max-width:700px){
+    .teaching-desk-toolbar{gap:8px}
+    .teaching-desk-toolbar .td-view{flex:1 1 calc(50% - 8px);min-width:0;padding:9px 10px}
+    .teaching-desk-toolbar .td-view:last-child{flex-basis:100%}
+    #teachingDeskFrame{height:760px}
+  }
   
   .layout{display:none;min-height:100vh;}
   .sidebar{width:250px;flex:0 0 250px;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:30}
@@ -102,7 +125,7 @@
   .sidebar-foot{padding:14px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
 
   .main{flex:1;min-width:0;display:flex;flex-direction:column}
-  .topbar{background:rgba(255,255,255,.85);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line);padding:18px 28px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:20}
+  .topbar{height:85px;background:rgba(255,255,255,.85);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line);padding:18px 28px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:20}
   .topbar-title{font-size:19px;font-weight:650}
   .topbar-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
   .topbar-actions{margin-left:auto;display:flex;gap:12px;align-items:center}
@@ -289,7 +312,7 @@
     .nav{flex-direction:row;padding:6px;gap:2px;overflow-x:auto;width:100%;flex:none}
     .nav-item{flex:1 0 auto;flex-direction:column;gap:3px;padding:9px 6px;font-size:10.5px;min-width:62px;text-align:center;border-radius:10px}
     .nav-item .icon{width:20px;height:20px}
-    .topbar{padding:14px 18px;position:static}
+    .topbar{height:auto;min-height:56px;padding:14px 18px;position:static}
     .content{padding:16px 14px 90px}
     .row{grid-template-columns:1fr}
     .search-wrap{max-width:none;width:100%}
@@ -314,7 +337,7 @@ body{overflow-x:hidden;-webkit-tap-highlight-color:transparent}
   .mobile-only{display:inline-flex !important}
 
   /* Top bar: compact + sticky, respects the notch */
-  .topbar{position:sticky;top:0;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));gap:10px}
+  .topbar{height:auto;min-height:56px;position:sticky;top:0;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));gap:10px}
   .topbar-title{font-size:17px}
   .topbar-sub{display:none}
   .topbar-actions{gap:8px}

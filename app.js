@@ -394,7 +394,7 @@ const TAB_META = {
   students:   { title:'សិស្ស',            sub:'គ្រប់គ្រងបញ្ជីឈ្មោះសិស្ស' },
   attendance: { title:'វត្តមាន',          sub:'កត់ត្រាវត្តមានតាមម៉ោង' },
   grades:     { title:'ពិន្ទុ',            sub:'មុខវិជ្ជា ការវាយតម្លៃ និងលទ្ធផល' },
-  notes:      { title:'កំណត់ចំណាំ',        sub:'ការសង្កេត និងការតាមដានសិស្ស' },
+  notes:      { title:'សម្ភារៈ និងកិច្ចការបង្រៀន', sub:'ផែនការមេរៀន កាលវិភាគ សម្ភារៈ និងកិច្ចការបង្រៀន' },
   letters:    { title:'អញ្ជើញមាតាបិតា',   sub:'លិខិតផ្លូវការសម្រាប់សិស្សដែលអវត្តមានច្រើនម៉ោង' },
   backup:     { title:'បម្រុងទុក & ស្តារ',  sub:'នាំចេញ និងស្តារទិន្នន័យ' }
 };
@@ -413,6 +413,7 @@ function go(tab){
   }
 
   UI.tab = tab;
+  syncRoleBadgeVisibility();
   $$('#nav .nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
   const m = TAB_META[tab] || TAB_META.dashboard;
@@ -430,6 +431,10 @@ function refreshChrome(){
 }
 function updateBackupBanner(){
   const banner = $('#backupBanner');
+  if(UI.tab !== 'dashboard'){
+    banner.hidden = true;
+    return;
+  }
   const last = DB.meta.lastBackup;
   if(!DB.students.length){ banner.hidden = true; return; }
   let show = false, msg = '';
@@ -440,6 +445,40 @@ function updateBackupBanner(){
   }
   if(show){ $('#backupBannerText').textContent = msg; banner.hidden = false; }
   else banner.hidden = true;
+}
+
+function readTeachingDeskSnapshot(){
+  const empty = { classes: [], sched: [], todos: [] };
+  try {
+    const raw = localStorage.getItem('teaching-desk');
+    if(!raw) return empty;
+    const data = JSON.parse(raw);
+    return {
+      classes: Array.isArray(data.classes) ? data.classes : [],
+      sched: Array.isArray(data.sched) ? data.sched : [],
+      todos: Array.isArray(data.todos) ? data.todos : []
+    };
+  } catch(_) { return empty; }
+}
+
+function renderTeachingDeskSummary(){
+  const td = readTeachingDeskSnapshot();
+  const todaySchedule = td.sched
+    .filter(s => Number(s.day) === new Date().getDay())
+    .map(s => {
+      const c = td.classes.find(item => item.id === s.classId);
+      return c ? { name: c.name, room: c.room, start: s.start, end: s.end } : null;
+    })
+    .filter(Boolean)
+    .sort((a,b) => String(a.start).localeCompare(String(b.start)));
+  const openTasks = td.todos.filter(t => !t.done).slice(0, 5);
+  const scheduleHtml = todaySchedule.length
+    ? todaySchedule.map(s => '<div class="dash-td-row"><span class="dash-td-dot"></span><div><b>' + esc(s.name) + '</b><small>' + esc(s.start + '–' + s.end + (s.room ? ' · ' + s.room : '')) + '</small></div></div>').join('')
+    : '<div class="dash-td-empty">មិនមានកាលវិភាគសម្រាប់ថ្ងៃនេះទេ។</div>';
+  const tasksHtml = openTasks.length
+    ? openTasks.map(t => '<div class="dash-td-task"><span class="dash-td-check">✓</span><span>' + esc(t.text) + '</span></div>').join('')
+    : '<div class="dash-td-empty">គ្មានកិច្ចការដែលត្រូវធ្វើទេ។</div>';
+  $('#dashNotes').innerHTML = '<div class="dash-teaching-summary"><div class="dash-td-section"><h3>កាលវិភាគថ្ងៃនេះ</h3>' + scheduleHtml + '</div><div class="dash-td-section"><h3>កិច្ចការដែលត្រូវធ្វើ</h3>' + tasksHtml + '</div></div>';
 }
 
 function renderDashboard(){
@@ -463,12 +502,7 @@ function renderDashboard(){
   if(DB.meta.lastBackup){ $('#stBackup').textContent = fmtDate(DB.meta.lastBackup.slice(0,10)); $('#stBackupSub').textContent = 'នាំចេញដោយជោគជ័យ'; }
   else { $('#stBackup').textContent = 'មិនដែល'; $('#stBackupSub').textContent = 'នាំចេញទិន្នន័យ'; }
 
-  const recent = DB.notes.slice().sort((a,b) => (b.createdAt||'').localeCompare(a.createdAt||'')).slice(0,5);
-  $('#dashNotes').innerHTML = recent.length
-    ? recent.map(n => { const s = findStudent(n.studentId);
-        return '<div class="note-item"><div class="meta"><b>' + esc(s ? s.name : '?') + '</b><span>' + esc(fmtDate(n.date)) + '</span></div>' + esc(n.text) + '</div>';
-      }).join('')
-    : '<div class="empty" style="padding:18px">គ្មានកំណត់ចំណាំនៅឡើយទេ។</div>';
+  renderTeachingDeskSummary();
 
   $('#setSchool').value = DB.meta.schoolName || '';
   $('#setClass').value  = DB.meta.className || '';
@@ -884,6 +918,7 @@ function exportRanking(){
 }
 
 function renderNotes(){
+  if(!$('#noteStudent')) return;
   const opts = '<option value="">— ជ្រើសរើសសិស្ស —</option>' + studentsSorted().map(s => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
   const keepNote = $('#noteStudent').value;
   $('#noteStudent').innerHTML = opts; if(keepNote) $('#noteStudent').value = keepNote;
@@ -899,6 +934,47 @@ function renderNotes(){
     return '<div class="note-item"><div class="meta"><b>' + esc(s ? s.name : '?') + '</b><span>' + esc(fmtDate(n.date)) +
       ' <button class="btn sm danger" data-notedel="' + n.id + '" style="margin-left:8px">លុប</button></span></div>' + esc(n.text) + '</div>';
   }).join('') : '<div class="empty">គ្មានកំណត់ចំណាំ។</div>';
+}
+
+function setupTeachingDeskFrame(){
+  const frame = $('#teachingDeskFrame');
+  const doc = frame && frame.contentDocument;
+  if(!doc || doc.getElementById('school-management-theme')) return;
+  doc.documentElement.dataset.theme = 'light';
+  const style = doc.createElement('style');
+  style.id = 'school-management-theme';
+  style.textContent = `
+    :root{--bg:#f7f8fb;--surf:#fff;--ink:#0f172a;--mut:#64748b;--acc:#4f46e5;--acc-t:#3730a3;--err:#ef4444;--focus:#4f46e5;--ctrl:#d4dae4;--soft:#eef2ff;--primary-soft:#eef2ff;--line:#e6eaf1;--hov:#eef2ff;--font:'Kantumruy Pro','Noto Sans Khmer','Khmer OS Battambang',system-ui,-apple-system,'Segoe UI',sans-serif}
+    body{background:var(--bg);font-family:var(--font);color:var(--ink)}
+    .app{display:block;min-height:0}
+    .app>aside{display:none}
+    main{max-width:none;margin:0;padding:4px 2px 24px}
+    #main{margin:0;padding:16px}
+    #main>.grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));width:100%}
+    .teaching-lesson-grid{align-items:stretch;padding-top:16px}
+    .teaching-lesson-grid>.card{display:flex;flex-direction:column;min-width:0}
+    .teaching-lesson-title{font-size:17px;line-height:1.5;margin:8px 0 2px}
+    .teaching-lesson-grid>.card>.bar:last-child{margin-top:auto}
+    .item-actions{gap:8px;margin-top:20px;padding-top:4px;flex-wrap:wrap}
+    .item-actions .btn{min-height:36px;padding:7px 12px;font-size:13px;justify-content:center}
+    .item-actions .btn.ghost{background:#fff;color:#334155;border-color:#d4dae4}
+    h1,h2,h3,.card-title,.section-title{font-family:var(--font);font-weight:600;color:var(--ink)}
+    main>h1{font-size:22px;line-height:1.4;margin:0}
+    main>.sub{margin:0;color:var(--mut);font-size:13px}
+    main>.card{margin-top:16px!important;padding:16px;border-radius:14px;box-shadow:0 1px 3px rgba(15,23,42,.06),0 4px 12px rgba(15,23,42,.04)}
+    main>.card h2{font-size:18px;line-height:1.45;margin:8px 0 2px}
+    main>.card small{display:block;color:var(--mut);font-size:13px}
+    main>.section-title{font-size:18px;line-height:1.45;margin:20px 0 8px}
+    main>.card.banner{background:var(--primary-soft);border-color:#c7d2fe}
+    main>.card.banner .card-title{font-size:16px;margin:0}
+    main>.card>.empty-t{padding:4px 0;color:var(--mut);font-size:13px}
+    .bar{gap:8px}
+    .btn{background:#4f46e5;border-radius:10px}.btn.ghost{background:#fff;color:#0f172a;border-color:#d4dae4}
+    input,select,textarea{background:#fff;border-color:#d4dae4}
+    .tag{background:#eef2ff;color:#475569}.banner{background:#eef2ff}
+    @media (max-width:700px){#main{margin:0;padding:10px}#main>.grid{grid-template-columns:1fr}.teaching-lesson-grid{padding-top:10px}}
+  `;
+  doc.head.appendChild(style);
 }
 
 const TEMPLATE_OFFICE = 'មន្ទីរអប់រំ យុវជន និងកីឡាខេត្តតាកែវ';
@@ -1431,6 +1507,18 @@ function setupEventListeners(){
   $('#logoutBtnTop').addEventListener('click', () => { if(confirm('ចាកចេញ?')) doLogout(); });
   setupTableStacking();
   $('#nav').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if(b) go(b.dataset.tab); });
+  $('#teachingDeskFrame').addEventListener('load', setupTeachingDeskFrame);
+  $$('#tab-notes [data-td-view]').forEach(button => button.addEventListener('click', () => {
+    const view = button.dataset.tdView;
+    const frame = $('#teachingDeskFrame');
+    const target = frame && frame.contentDocument && frame.contentDocument.querySelector('[data-a="go"][data-id="' + view + '"]');
+    if(target) target.click();
+    $$('#tab-notes [data-td-view]').forEach(b => {
+      const active = b === button;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }));
   
   $('#saveSettingsBtn').addEventListener('click', () => { DB.meta.schoolName = $('#setSchool').value.trim(); DB.meta.className = $('#setClass').value.trim(); DB.meta.schedule = { saturday: $('#setSat').checked, afternoon: $('#setPM').checked }; saveDB(); render(); toast('រក្សាទុករួចរាល់'); });
   $('#addStudentBtn').addEventListener('click', () => openStudentModal(null));
@@ -1583,21 +1671,6 @@ function setupEventListeners(){
     if(target){ target.focus(); target.select(); } else e.target.blur();
   });
 
-  // Notes
-  $('#addNoteBtn').addEventListener('click', () => {
-    const sid = $('#noteStudent').value, text = $('#noteText').value.trim();
-    if(!sid){ toast('សូមជ្រើសរើសសិស្ស។', true); return; }
-    if(!text){ toast('សូមសរសេរកំណត់ចំណាំ។', true); return; }
-    DB.notes.push({ id: uid(), studentId: sid, date: $('#noteDate').value || todayStr(), text, createdAt: new Date().toISOString() });
-    $('#noteText').value = ''; saveDB(); renderNotes(); toast('បានរក្សាទុកកំណត់ចំណាំ');
-  });
-  $('#noteFilter').addEventListener('change', e => { UI.noteFilter = e.target.value; renderNotes(); });
-  $('#notesList').addEventListener('click', e => {
-    const b = e.target.closest('[data-notedel]'); if(!b) return;
-    if(!confirm('លុបកំណត់ចំណាំនេះ?')) return;
-    DB.notes = DB.notes.filter(n => n.id !== b.dataset.notedel); saveDB(); renderNotes();
-  });
-
   // Parent invitation letters
   $('#letterSaveBtn').addEventListener('click', saveLetterSettings);
   $('#letterMonth').addEventListener('change', e => {
@@ -1664,22 +1737,9 @@ function renderRoleBadge() {
   };
   const info = ROLE_META[currentRole] || ROLE_META.teacher;
   const html = `<span class="icon sm" data-icon="${info.icon}"></span><span>${info.label}</span>`;
+  $('#roleBadgeTop')?.remove();
 
-  // 1. Place next to the Topbar Logout button (#logoutBtnTop)
-  const topLogout = $('#logoutBtnTop');
-  if (topLogout && topLogout.parentElement) {
-    let topBadge = $('#roleBadgeTop');
-    if (!topBadge) {
-      topBadge = document.createElement('span');
-      topBadge.id = 'roleBadgeTop';
-      topLogout.parentElement.insertBefore(topBadge, topLogout);
-    }
-    topBadge.className = 'role-badge ' + info.cls;
-    topBadge.innerHTML = html;
-    fillIcons(topBadge);
-  }
-
-  // 2. Place above/next to the Sidebar Logout button (#logoutBtn)
+  // Place above/next to the Sidebar Logout button (#logoutBtn)
   const sideLogout = $('#logoutBtn');
   if (sideLogout && sideLogout.parentElement) {
     let sideBadge = $('#roleBadgeSide');
@@ -1692,6 +1752,13 @@ function renderRoleBadge() {
     sideBadge.innerHTML = html;
     fillIcons(sideBadge);
   }
+  syncRoleBadgeVisibility();
+}
+
+function syncRoleBadgeVisibility(){
+  const badge = $('#roleBadgeSide');
+  if(!badge) return;
+  badge.style.display = ['dashboard', 'backup'].includes(UI.tab) ? '' : 'none';
 }
 
 // Load from Cloud
