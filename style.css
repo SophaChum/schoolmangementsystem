@@ -26,6 +26,63 @@
   /* Login Screen */
   #loginScreen { display: flex; height: 100vh; align-items: center; justify-content: center; background: var(--bg); position: fixed; inset: 0; z-index: 1000; }
   .login-box { background: #fff; padding: 30px; border-radius: 14px; box-shadow: var(--shadow-lg); width: 100%; max-width: 380px; text-align: center; }
+
+  .public-ranking-screen{position:fixed;inset:0;z-index:1100;overflow:auto;background:linear-gradient(145deg,#eef2ff,#f8fafc);padding:32px 18px}
+  .public-ranking-screen[hidden]{display:none}
+  .public-ranking-shell{max-width:980px;margin:0 auto}
+  .public-ranking-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:20px}
+  .public-ranking-head h2{margin:0;font-size:24px}
+  .public-ranking-head p{margin:0;color:var(--muted)}
+  .ranking-heading-icon{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;padding:11px;border:1px solid #bbf7d0;border-radius:12px;background:#ecfdf5;color:#059669;flex:0 0 auto}
+  .ranking-heading-icon svg{width:100%;height:100%;display:block}
+  .public-ranking-title-block{display:flex;align-items:center;gap:12px}
+  .public-ranking-title{margin:0;font-size:24px}
+  .public-ranking-subtitle{display:block;margin:0;color:var(--muted)}
+  .public-ranking-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;background:#fff;padding:18px;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+  .public-ranking-filters .field{margin:0}
+  .public-ranking-message{margin:14px 0;color:var(--muted)}
+  .public-student-card{position:relative;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow-lg)}
+  .public-student-card:before{content:none}
+  .public-profile-hero{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:16px;padding:8px 0 20px;border-bottom:1px solid var(--line)}
+  .public-avatar{width:78px;height:78px;border-radius:22px;display:grid;place-items:center;background:#eef2ff;color:#4f46e5;border:1px solid #c7d2fe;font-size:25px;font-weight:750}
+  .public-avatar.grade-A{background:#dcfce7;color:#15803d;border-color:#86efac}
+  .public-avatar.grade-B{background:#dbeafe;color:#1d4ed8;border-color:#93c5fd}
+  .public-avatar.grade-C{background:#fef3c7;color:#b45309;border-color:#fcd34d}
+  .public-avatar.grade-D,.public-avatar.grade-E{background:#ffedd5;color:#c2410c;border-color:#fdba74}
+  .public-avatar.grade-F{background:#fee2e2;color:#b91c1c;border-color:#fca5a5}
+  .public-profile-name>span{color:var(--muted);font-size:12px}
+  .public-profile-name h3{margin:3px 0 8px;font-size:22px}
+  .public-meta{display:flex;flex-wrap:wrap;gap:8px;color:#64748b;font-size:12px}
+  .public-meta>span{display:flex;align-items:center;gap:5px;background:#f8fafc;border:1px solid var(--line);border-radius:999px;padding:5px 8px}
+  .public-card-icon{display:inline-flex;width:18px;height:18px;flex:0 0 auto}
+  .public-card-icon svg{width:100%;height:100%}
+  .public-meta .public-card-icon{width:14px;height:14px}
+  .public-grade-badge{min-width:92px;text-align:center;border-radius:16px;padding:10px 12px;background:#eef2ff;color:#4f46e5}
+  .public-grade-badge .public-card-icon{display:block;width:25px;height:25px;margin:0 auto 2px}
+  .public-grade-badge strong{display:block;font-size:28px;line-height:1}
+  .public-grade-badge small{display:block;margin-top:4px;color:var(--muted)}
+  .grade-A{background:#dcfce7;color:#15803d}.grade-B{background:#dbeafe;color:#1d4ed8}.grade-C{background:#fef3c7;color:#b45309}.grade-D,.grade-E{background:#ffedd5;color:#c2410c}.grade-F{background:#fee2e2;color:#b91c1c}
+  .public-kpi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 20px}
+  .public-kpi{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:14px;padding:13px;background:#f8fafc}
+  .public-kpi>.public-card-icon{width:34px;height:34px;padding:8px;border-radius:10px;background:#eef2ff;color:#4f46e5}
+  .public-kpi span{display:block;color:var(--muted);font-size:12px}
+  .public-kpi strong{display:block;font-size:20px;margin-top:2px}
+  .public-kpi-grade{justify-content:center;padding:3px}
+  .public-kpi-grade .public-grade-badge{width:calc(100% - 2px);min-width:0;height:calc(100% - 2px);border-radius:11px;padding:8px 12px;display:flex;align-items:center;justify-content:center}
+  .public-kpi-grade .public-grade-badge strong{display:inline;font-size:24px;margin:0}
+  .public-kpi-grade .public-grade-badge small{display:inline;margin:0 0 0 8px}
+  .public-subject-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .public-subject-head>.public-card-icon{width:34px;height:34px;padding:7px;border-radius:10px;background:#ecfdf5;color:#059669}
+  .public-subject-head h3{margin:0;font-size:16px}
+  .public-subject-head p{margin:2px 0 0;color:var(--muted);font-size:12px}
+  .public-score-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .public-score-row{border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff}
+  .public-score-info{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+  .public-score-info span{color:#475569}
+  .public-score-info strong{color:var(--primary);font-size:17px}
+  .public-score-bar{height:6px;border-radius:999px;background:#eef2f7;overflow:hidden}
+  .public-score-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#4f46e5,#22c55e)}
+  .public-no-scores{grid-column:1/-1;color:var(--muted)}
   
   .layout{display:none;min-height:100vh;}
   .sidebar{width:250px;flex:0 0 250px;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:30}
@@ -307,6 +364,16 @@ body{overflow-x:hidden;-webkit-tap-highlight-color:transparent}
   .login-box{padding:24px 20px}
 }
 
+@media (max-width:700px){
+  .public-ranking-screen{padding:18px 12px}
+  .public-ranking-head{align-items:center}
+  .public-ranking-title{font-size:20px}
+  .public-ranking-subtitle{font-size:13px}
+  .public-ranking-filters{grid-template-columns:1fr}
+  .public-profile-hero{grid-template-columns:auto 1fr}
+  .public-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .public-score-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
 @media (max-width:480px){
   .grid-4{grid-template-columns:1fr 1fr;gap:10px}
   #studentCountPill{display:none}

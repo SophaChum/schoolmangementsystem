@@ -27,7 +27,31 @@
     <div class="field"><input class="input" type="email" id="loginEmail" placeholder="អ៊ីមែល (Email)" autocomplete="username"></div>
     <div class="field"><input class="input" type="password" id="loginPassword" placeholder="លេខសម្ងាត់ (Password)" autocomplete="current-password"></div>
     <button class="btn primary" id="loginBtn" style="width: 100%; justify-content: center;">ចូល (Log In)</button>
+    <button class="btn" id="publicRankingBtn" style="width: 100%; justify-content: center; margin-top: 10px;">មើលចំណាត់ថ្នាក់</button>
     <p id="loginError" style="color: var(--danger); font-size: 13px; margin-top: 15px; height: 18px;"></p>
+  </div>
+</div>
+
+<!-- PUBLIC RANKING SCREEN -->
+<div id="publicRankingScreen" class="public-ranking-screen" hidden>
+  <div class="public-ranking-shell">
+    <div class="public-ranking-head">
+      <div class="public-ranking-title-block">
+        <span class="ranking-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10l-1 13H8z"/><path d="M7 6H4v3a3 3 0 0 0 3 3M17 6h3v3a3 3 0 0 1-3 3"/></svg></span>
+        <div>
+          <h2 class="public-ranking-title">មើលចំណាត់ថ្នាក់</h2>
+          <p class="public-ranking-subtitle">ជ្រើសរើសថ្នាក់ និងឈ្មោះសិស្ស</p>
+        </div>
+      </div>
+      <button class="btn sm" id="publicRankingClose">ត្រឡប់ក្រោយ</button>
+    </div>
+    <div class="public-ranking-filters">
+      <div class="field"><label>ថ្នាក់</label><select class="input" id="publicClassSelect"><option value="">— ជ្រើសរើសថ្នាក់ —</option></select></div>
+      <div class="field"><label>សិស្ស</label><select class="input" id="publicStudentSelect" disabled><option value="">— ជ្រើសរើសសិស្ស —</option></select></div>
+      <div class="field"><label>ការប្រឡង</label><select class="input" id="publicTestSelect" disabled><option value="">— ជ្រើសរើសការប្រឡង —</option></select></div>
+    </div>
+    <div id="publicRankingMessage" class="public-ranking-message"></div>
+    <div id="publicStudentCard" class="public-student-card" hidden></div>
   </div>
 </div>
 

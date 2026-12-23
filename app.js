@@ -12,6 +12,9 @@ let currentRole = null;
 let currentClassId = null;
 let DB = null;
 let saveTimeout = null;
+let publicRankingData = null;
+let publicRankingClasses = [];
+let publicRankingClassName = '';
 
 /* ===================== ICONS ===================== */
 const ICONS = {
@@ -1209,8 +1212,147 @@ function deleteStudent(id){
   saveDB(); render(); toast('បានលុបសិស្ស');
 }
 
+async function openPublicRanking(){
+  $('#publicRankingScreen').hidden = false;
+  $('#loginScreen').style.display = 'none';
+  if(!supabaseClient){
+    $('#publicRankingMessage').textContent = 'កំពុងភ្ជាប់ទៅប្រព័ន្ធ…';
+    setTimeout(() => { if(supabaseClient) openPublicRanking(); }, 250);
+    return;
+  }
+  $('#publicRankingMessage').textContent = 'កំពុងទាញយកបញ្ជីថ្នាក់…';
+  try{
+    let data = null;
+    let error = null;
+    let rpcErrorCode = '';
+    const rpc = await supabaseClient.rpc('get_public_classes');
+    data = rpc.data;
+    error = rpc.error;
+    rpcErrorCode = rpc.error && rpc.error.code ? rpc.error.code : '';
+    if(error){
+      const direct = await supabaseClient.from('classes').select('id,name,data').order('name');
+      data = direct.data;
+      error = direct.error;
+    }
+    if(error) throw error;
+    publicRankingClasses = (data || []).filter(c => c && c.id);
+    $('#publicClassSelect').innerHTML = '<option value="">— ជ្រើសរើសថ្នាក់ —</option>' + publicRankingClasses.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('');
+    if(publicRankingClasses.length) $('#publicRankingMessage').textContent = '';
+    else if(rpcErrorCode === 'PGRST202') $('#publicRankingMessage').textContent = 'មុខងារនេះមិនទាន់ត្រូវបានដំឡើងនៅ Supabase ទេ។ សូមដំណើរការ SQL ក្នុង supabase/public_ranking.sql។';
+    else $('#publicRankingMessage').textContent = 'មិនមានទិន្នន័យថ្នាក់ដែលអាចមើលជា​សាធារណៈទេ។';
+  }catch(e){
+    console.error(e);
+    $('#publicRankingMessage').textContent = 'មិនអាចទាញយកបញ្ជីថ្នាក់បានទេ។ សូមដំឡើង get_public_classes និងអនុញ្ញាតការប្រើប្រាស់សម្រាប់ anon។';
+  }
+}
+
+function closePublicRanking(){
+  $('#publicRankingScreen').hidden = true;
+  $('#loginScreen').style.display = 'flex';
+}
+
+function loadPublicClass(classId){
+  const cls = publicRankingClasses.find(c => String(c.id) === String(classId));
+  publicRankingData = cls && cls.data ? normalize(cls.data) : null;
+  publicRankingClassName = cls ? (cls.name || '') : '';
+  const students = publicRankingData ? publicRankingData.students.slice().sort((a,b) => String(a.name||'').localeCompare(String(b.name||''), 'km')) : [];
+  $('#publicStudentSelect').disabled = !students.length;
+  $('#publicStudentSelect').innerHTML = '<option value="">— ជ្រើសរើសសិស្ស —</option>' + students.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
+  const tests = publicRankingData ? publicRankingData.tests.slice().sort((a,b) => String(a.date||'').localeCompare(String(b.date||''))) : [];
+  $('#publicTestSelect').disabled = !tests.length;
+  $('#publicTestSelect').innerHTML = '<option value="">— ជ្រើសរើសការប្រឡង —</option>' + tests.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('');
+  if(tests.length) $('#publicTestSelect').value = tests[tests.length - 1].id;
+  $('#publicStudentCard').hidden = true;
+  $('#publicRankingMessage').textContent = publicRankingData && !students.length ? 'ថ្នាក់នេះមិនទាន់មានសិស្សទេ។' : '';
+}
+
+function publicGradingCfg(){
+  const g = (publicRankingData.meta && publicRankingData.meta.grading) || {};
+  return { divisor: Number(g.divisor) > 0 ? Number(g.divisor) : 14.4, maxAvg: Number(g.maxAvg) > 0 ? Number(g.maxAvg) : 50 };
+}
+
+function publicGrade(avg){
+  const m = publicGradingCfg().maxAvg;
+  for(const [grade, factor] of GRADE_STEPS){ if(avg >= m * factor - 1e-9) return grade; }
+  return 'F';
+}
+
+function publicTestResult(testId, studentId){
+  const row = (publicRankingData.testScores[testId] || {})[studentId] || {};
+  let total = 0, entered = 0;
+  publicRankingData.subjects.forEach(subject => {
+    const value = row[subject];
+    if(value !== '' && value != null && !isNaN(Number(value))){ total += Number(value); entered++; }
+  });
+  if(!entered) return null;
+  const avg = Math.round((total / publicGradingCfg().divisor + Number.EPSILON) * 100) / 100;
+  return { total: Math.round((total + Number.EPSILON) * 100) / 100, avg, grade: publicGrade(avg) };
+}
+
+function publicRankTest(testId){
+  const rows = publicRankingData.students.map(s => ({ s, r: publicTestResult(testId, s.id) })).filter(x => x.r);
+  rows.sort((a,b) => b.r.total - a.r.total || String(a.s.name||'').localeCompare(String(b.s.name||''), 'km'));
+  rows.forEach((x,i) => { x.rank = i > 0 && x.r.total === rows[i-1].r.total ? rows[i-1].rank : i + 1; });
+  return rows;
+}
+
+function publicIcon(name){
+  const icons = {
+    user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+    gender:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="14" r="6"/><path d="M14 10l6-6M15 4h5v5"/></svg>',
+    calendar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
+    school:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M8 10h1M15 10h1M8 13h1M15 13h1"/></svg>',
+    score:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V9M10 19V5M16 19v-7M22 19V2"/></svg>',
+    average:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg>',
+    rank:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10l-1 13H8z"/><path d="M7 6H4v3a3 3 0 0 0 3 3M17 6h3v3a3 3 0 0 1-3 3"/></svg>',
+    grade:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 16l4-9 4 9M9.5 13h5"/></svg>',
+    book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>'
+  };
+  return '<span class="public-card-icon">' + (icons[name] || '') + '</span>';
+}
+
+function renderPublicStudentCard(){
+  const studentId = $('#publicStudentSelect').value;
+  const testId = $('#publicTestSelect').value;
+  const card = $('#publicStudentCard');
+  if(!publicRankingData || !studentId){ card.hidden = true; return; }
+  const student = publicRankingData.students.find(s => String(s.id) === String(studentId));
+  if(!student){ card.hidden = true; return; }
+  const result = testId ? publicTestResult(testId, studentId) : null;
+  const ranked = testId ? publicRankTest(testId).find(x => String(x.s.id) === String(studentId)) : null;
+  const row = testId ? ((publicRankingData.testScores[testId] || {})[studentId] || {}) : {};
+  const name = student.name || '—';
+  const initials = name === '—' ? '?' : name.trim().split(/\s+/).slice(0,2).map(part => part.charAt(0)).join('');
+  const maxSubject = publicGradingCfg().maxAvg;
+  const subjects = publicRankingData.subjects.map(subject => {
+    const raw = row[subject];
+    const value = raw == null || raw === '' ? null : Number(raw);
+    const percent = value != null && isFinite(value) ? Math.max(0, Math.min(100, value / maxSubject * 100)) : 0;
+    return '<div class="public-score-row"><div class="public-score-info"><span>' + esc(subject) + '</span><strong>' + (value == null || !isFinite(value) ? '—' : esc(raw)) + '</strong></div><div class="public-score-bar"><span style="width:' + percent.toFixed(1) + '%"></span></div></div>';
+  }).join('');
+  card.innerHTML =
+    '<div class="public-profile-hero">' +
+      '<div class="public-avatar grade-' + esc(result ? result.grade : 'unknown') + '">' + esc(initials) + '</div>' +
+      '<div class="public-profile-name"><span>ប្រវត្តិសង្ខេបសិស្ស</span><h3>' + esc(name) + '</h3><div class="public-meta"> <span>' + publicIcon('gender') + esc(student.gender || '—') + '</span><span>' + publicIcon('calendar') + esc(student.dob ? fmtDate(student.dob) : '—') + '</span><span>' + publicIcon('school') + esc(publicRankingData.meta.className || publicRankingClassName || '—') + '</span></div></div>' +
+    '</div>' +
+    '<div class="public-kpi-grid">' +
+      '<div class="public-kpi">' + publicIcon('rank') + '<div><span>ចំណាត់ថ្នាក់</span><strong>' + (ranked ? '#' + ranked.rank : '—') + '</strong></div></div>' +
+      '<div class="public-kpi public-kpi-grade"><div class="public-grade-badge grade-' + esc(result ? result.grade : 'unknown') + '"><strong>' + (result ? result.grade : '—') + '</strong><small>និទ្ទេស</small></div></div>' +
+      '<div class="public-kpi">' + publicIcon('score') + '<div><span>ពិន្ទុសរុប</span><strong>' + (result ? fmtNum(result.total) : '—') + '</strong></div></div>' +
+      '<div class="public-kpi">' + publicIcon('average') + '<div><span>មធ្យមភាគ</span><strong>' + (result ? result.avg.toFixed(2) : '—') + '</strong></div></div>' +
+    '</div>' +
+    '<div class="public-subject-head">' + publicIcon('book') + '<div><h3>ពិន្ទុតាមមុខវិជ្ជា</h3><p>' + esc($('#publicTestSelect').selectedOptions[0] ? $('#publicTestSelect').selectedOptions[0].textContent : '') + '</p></div></div>' +
+    '<div class="public-score-grid">' + (subjects || '<div class="public-no-scores">មិនមានមុខវិជ្ជា</div>') + '</div>';
+  card.hidden = false;
+}
+
 // Init listeners
 function setupEventListeners(){
+  $('#publicRankingBtn').addEventListener('click', openPublicRanking);
+  $('#publicRankingClose').addEventListener('click', closePublicRanking);
+  $('#publicClassSelect').addEventListener('change', e => loadPublicClass(e.target.value));
+  $('#publicStudentSelect').addEventListener('change', renderPublicStudentCard);
+  $('#publicTestSelect').addEventListener('change', renderPublicStudentCard);
   $('#loginBtn').addEventListener('click', async () => {
     const email = $('#loginEmail').value.trim(); const password = $('#loginPassword').value;
     const errEl = $('#loginError'); const btn = $('#loginBtn');
