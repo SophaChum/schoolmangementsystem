@@ -108,7 +108,7 @@
   }
   
   .layout{display:none;min-height:100vh;}
-  .sidebar{width:250px;flex:0 0 250px;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:30}
+  .sidebar{width:310px;flex:0 0 310px;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:30}
   .brand{display:flex;align-items:center;gap:12px;padding:22px 20px;border-bottom:1px solid var(--line)}
   .brand-icon{width:40px;height:40px;border-radius:11px;background:#fff;border:1px solid #e2e8f0;display:grid;place-items:center;overflow:hidden;box-shadow:0 3px 8px rgba(15,23,42,.10)}
   .brand-icon .icon{width:22px;height:22px}
@@ -194,6 +194,8 @@
   .letters-month-filter{display:flex;align-items:center;gap:10px;margin-bottom:12px}
   .letters-month-filter label{color:var(--muted);font-size:13px;font-weight:600}
   .letters-month-filter .input{width:auto;max-width:210px}
+  .letters-month-filter .input,
+  .letters-month-filter #exportMonthlyReportBtn{min-height:42px}
   .search-wrap{position:relative;max-width:320px;flex:1}
   .search-wrap .icon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted)}
   .search-wrap .input{padding-left:38px}
@@ -647,4 +649,8 @@ body[data-role="teacher"] #wipeBtn {
     padding: 5px 7px;
   }
 }
+
+/* Keep the month picker matched to the export button's original height. */
+.letters-month-filter .input,
+.letters-month-filter #exportMonthlyReportBtn { min-height: 42px; }
 

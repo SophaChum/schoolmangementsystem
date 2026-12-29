@@ -20,7 +20,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 button:not(:disabled),a[href],select,label[for]{cursor:pointer}button:disabled{cursor:not-allowed}
 .app{display:flex;min-height:100vh}
-aside{width:220px;padding:28px 14px;position:sticky;top:0;height:100vh;border-right:1px solid var(--line);flex:none}
+aside{width:280px;padding:28px 14px;position:sticky;top:0;height:100vh;border-right:1px solid var(--line);flex:none}
 .brand{font-family:Georgia,"Times New Roman",serif;font-size:20px;padding:0 12px 22px;display:flex;gap:8px;align-items:center}
 #nav{display:flex;flex-direction:column;gap:2px}
 #nav button{background:none;border:0;color:var(--ink);font:inherit;text-align:left;padding:9px 12px;min-height:44px;border-radius:10px;cursor:pointer}
@@ -45,6 +45,10 @@ h4{font-size:16px;margin:10px 0 4px}
 .btn.sm{padding:5px 12px;font-size:13px}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 0}
 .head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.calendar-column{grid-area:calendar;min-width:0}
+.calendar-head{width:100%;align-items:flex-start;margin-bottom:10px}
+.calendar-head>.bar{margin-left:auto;justify-content:flex-end}
+.calendar-head>.bar .btn{min-height:34px;padding:4px 9px;font-size:12px}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--surf);border:1px solid var(--ctrl);border-radius:10px;padding:9px 12px;width:100%}
 input:not([type=checkbox]),select{min-height:44px}
 input[type=checkbox]{width:18px;height:18px;padding:0;accent-color:var(--acc);flex:none}
@@ -67,9 +71,17 @@ textarea.notes{min-height:180px;resize:vertical;line-height:1.6}
 .tabs button:hover{background:var(--hov)}.tabs button:active{background:var(--soft)}.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
 .add{display:flex;align-items:flex-end;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .add label{display:block;color:var(--mut);font-size:13px}.add .task-field{flex:1 1 220px}.add .task-class{flex:0 1 160px}.add input,.add select{margin-top:4px}.add select{width:100%}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal{width:min(100%,620px);margin-inline:auto;display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.calendar-workspace{display:grid;grid-template-columns:4fr 6fr;grid-template-areas:'detail calendar';gap:18px;align-items:start;margin-top:18px}
+.calendar-workspace .cal{width:100%;margin:0}
+.calendar-detail{grid-area:detail;min-width:0}
+.calendar-detail .section-title{margin-top:0;font-size:20px;line-height:1.35;white-space:nowrap}
+.calendar-detail .card{padding:14px;font-size:15px}
+.calendar-detail .empty-t{padding:6px 0;line-height:1.5;font-size:14px}
+.calendar-detail .bar{margin-top:10px}
+.calendar-detail .bar .btn{width:100%;min-height:42px;padding:8px 10px;font-size:13px;line-height:1.4;white-space:nowrap;text-align:center;letter-spacing:-.15px}
 .dow{font-size:12px;color:var(--mut);text-align:center}
-.cell{min-height:62px;background:var(--surf);border:1px solid var(--ctrl);border-radius:10px;padding:6px 8px;color:var(--ink);font:inherit;text-align:left;cursor:pointer;display:flex;flex-wrap:wrap;gap:3px;align-content:flex-start}
+.cell{min-height:0;aspect-ratio:1 / 1;background:var(--surf);border:1px solid var(--ctrl);border-radius:10px;padding:6px 8px;color:var(--ink);font:inherit;text-align:left;cursor:pointer;display:flex;flex-wrap:wrap;gap:3px;align-content:flex-start;overflow:hidden}
 .cell.empty{background:none;border-color:transparent;cursor:default}
 .cell:hover{background:var(--hov)}.cell:active{background:var(--soft)}
 .cell b{width:100%;font-weight:500;font-size:13px}
@@ -162,14 +174,15 @@ aside{display:flex;flex-direction:column}
  .sync-actions .btn{width:auto;padding:7px 10px;font-size:12px}
  main{padding:24px 16px 100px}
  h1{font-size:28px}
- .cell{min-height:48px;padding:4px}
+ .calendar-workspace{grid-template-columns:1fr;grid-template-areas:'detail' 'calendar';gap:12px}
+ .cell{min-height:0;padding:4px}
  .add .task-field,.add .task-class{flex-basis:100%}
  .md.md-preview{width:100vw;height:94vh;padding:12px}
  .doc-sheet{padding:16px}
 }
 @media (max-width:360px){
- .cal{margin-inline:-16px;gap:2px}
- .cell{min-height:48px;padding:4px 2px}
+ .cal{width:auto;margin-inline:-16px;gap:2px}
+ .cell{min-height:0;padding:4px 2px}
  .dow{font-size:11px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
@@ -186,6 +199,7 @@ const $=s=>document.querySelector(s);
 const DAYS=['អាទិត្យ','ចន្ទ','អង្គារ','ពុធ','ព្រហស្បតិ៍','សុក្រ','សៅរ៍'];
 const TYPES={slides:'ស្លាយ',plan:'ផែនការមេរៀន',material:'សម្ភារៈ'};
 const BUILTIN_ITEMS=[
+ {id:'builtin-grade9-ch1-lesson1',type:'slides',grade:'ICT · Grade 9',title:'មេរៀនទី១ បញ្ញាសិប្បនិម្មិត (AI)',chapter:'ជំពូកទី១ ការវិវត្តនៃបច្ចេកវិទ្យាព័ត៌មានទំនើប',duration:'២ ម៉ោង',localPath:'G9_CH1/G9_CH1_L1_Interactive_Slides.html'},
  {id:'builtin-grade9-lesson3',type:'slides',grade:'ICT · Grade 9',title:'មេរៀនទី៣ ប្រព័ន្ធគ្រប់គ្រងទិន្នន័យ',chapter:'ជំពូកទី១ ការវិវត្តនៃបច្ចេកវិទ្យាទំនើប',duration:'២ ម៉ោង',localPath:'ICT G9 · មេរៀនទី៣ · Interactive Slides.html'},
  {id:'builtin-appendix3',type:'slides',grade:'ICT · Grade 7',title:'Appendix 3 OpenOffice Calc និង OpenOffice Impress',chapter:'ឧបសម្ព័នទី៣',duration:'២ ម៉ោង',localPath:'Appendix3_Interactive_Lessons_Hour1_and_2/Appendix3_Combined_Interactive_Slides.html'},
  {id:'builtin-grade7-lesson1',type:'slides',grade:'ICT · Grade 7',title:'មេរៀនទី១ ការវិវត្តនៃបច្ចេកវិទ្យាព័ត៌មាន និងទូរគមនាគមន៍',chapter:'ជំពូកទី១ បច្ចេកវិទ្យាទូរគមនាគមន៍ និងព័ត៌មាន',duration:'២ ម៉ោង',localPath:'G7_CH1/G7_CH1_L1_Interactive_Slides.html'}
@@ -325,10 +339,31 @@ const khDigits=v=>String(v).replace(/[0-9]/g,d=>'០១២៣៤៥៦៧៨៩'
 const khDate=d=>`ថ្ងៃ${KH_DAYS[d.getDay()]} ទី${khDigits(d.getDate())} ខែ${KH_MONTHS[d.getMonth()]} ឆ្នាំ${khDigits(d.getFullYear())}`;
 const fmt=k=>khDate(new Date(k+'T00:00'));
 const link=u=>/^https?:\/\//i.test(u)?u:'https://'+u;
-let view='today',cur=null,lf='all',cal=new Date(),selDay=iso(new Date());cal.setDate(1);
+let view='today',cur=null,lf='all',libSort='default',cal=new Date(),selDay=iso(new Date());cal.setDate(1);
+
+// Notify the embedded dashboard with cloud-loaded data. Cloud mode does not
+// mirror Supabase data into localStorage, so the parent cannot read S directly.
+function notifyParentSnapshot(){
+ try{
+  // Local file:// pages have an opaque ("null") origin, so a concrete
+  // targetOrigin can prevent delivery in another browser. The parent checks
+  // that the message came from this exact iframe before accepting it.
+  window.parent.postMessage({type:'teaching-desk-snapshot',data:{classes:S.classes,sched:S.sched,todos:S.todos}}, '*');
+ }catch(e){ console.warn('Could not notify dashboard of Teaching Desk data.',e); }
+}
 
 const empty=t=>`<div class="empty-t">${t}</div>`;
-const tag=c=>`<span class="tag"><i style="background:${c.color}"></i>${esc(c.name)}</span>`;
+const safeClassColor=color=>/^#[0-9a-f]{6}$/i.test(color||'')?color:'#6b7280';
+const classTagText=color=>{
+ const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255);
+ const linear=rgb.map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));
+ const luminance=.2126*linear[0]+.7152*linear[1]+.0722*linear[2];
+ return luminance>.55?'#2b211c':'#ffffff';
+};
+const tag=c=>{
+ const color=safeClassColor(c.color),text=classTagText(color);
+ return `<span class="tag class-tag" style="background:${color};color:${text}"><i style="background:${text}"></i>${esc(c.name)}</span>`;
+};
 const opts=(a,sel)=>a.map(([v,l])=>`<option value="${v}" ${String(v)===String(sel)?'selected':''}>${esc(l)}</option>`).join('');
 const clsOpts=sel=>opts([['','មិនទាន់មានថ្នាក់']].concat(S.classes.map(c=>[c.id,c.name])),sel);
 const fl=(l,h)=>`<label class="field-label">${l}${h}</label>`;
@@ -366,10 +401,8 @@ function vCal(){
  for(let d=1;d<=dim;d++){const k=iso(new Date(y,m,d)),ev=eventsOn(new Date(y,m,d));
   c+=`<button type="button" class="cell ${k===tk?'today':''} ${k===selDay?'sel':''}" data-a="day" data-id="${k}" aria-label="${fmt(k)}${ev.length?', '+ev.length+' scheduled item'+(ev.length===1?'':'s'):''}" aria-pressed="${k===selDay}"><b>${d}</b>${ev.slice(0,6).map(e=>`<i aria-hidden="true" style="background:${e.color}"></i>`).join('')}</button>`}
  const ev=eventsOn(new Date(selDay+'T00:00'));
- return `<div class="head"><h1>ខែ${KH_MONTHS[m]} ឆ្នាំ${khDigits(y)}</h1><div class="bar" style="margin:0"><button class="btn ghost sm" data-a="prev">‹ មុន</button><button class="btn ghost sm" data-a="next">បន្ទាប់ ›</button></div></div>
- <div class="cal" style="margin-top:18px">${c}</div>
- <h2 class="section-title">${fmt(selDay)}</h2><div class="card">${evRows(ev)||empty('មិនមានអ្វីសម្រាប់ថ្ងៃនេះទេ។')}</div>
- <div class="bar"><button class="btn ghost sm" data-a="additem" data-date="${selDay}">+ បន្ថែមផែនការ ឬស្លាយសម្រាប់ថ្ងៃនេះ</button></div>`;
+ return `<div class="calendar-workspace"><div class="calendar-column"><div class="head calendar-head"><h1>ខែ${KH_MONTHS[m]} ឆ្នាំ${khDigits(y)}</h1><div class="bar" style="margin:0"><button class="btn ghost sm" data-a="prev">‹ មុន</button><button class="btn ghost sm" data-a="next">បន្ទាប់ ›</button></div></div><div class="cal">${c}</div></div><aside class="calendar-detail"><h2 class="section-title">${fmt(selDay)}</h2><div class="card">${evRows(ev)||empty('មិនមានអ្វីសម្រាប់ថ្ងៃនេះទេ។')}</div>
+ <div class="bar"><button class="btn ghost sm" data-a="additem" data-date="${selDay}">+ បន្ថែមផែនការ ឬស្លាយសម្រាប់ថ្ងៃនេះ</button></div></aside></div>`;
 }
 
 function vClasses(){
@@ -396,9 +429,18 @@ function vLib(){
  const defaults=BUILTIN_ITEMS
   .filter(i=>!S.deletedDefaults.includes(i.id))
   .map(i=>({...i,...S.defaultEdits[i.id],builtin:true}));
- const its=[...defaults,...S.items].filter(i=>lf==='all'||i.type===lf);
+ let its=[...defaults,...S.items].filter(i=>lf==='all'||i.type===lf);
+ if(libSort==='class'){
+  its=[...its].sort((a,b)=>{
+  const ac=cls(a.classId),bc=cls(b.classId);
+  const ak=(ac?ac.name:a.grade||'').toLocaleLowerCase();
+  const bk=(bc?bc.name:b.grade||'').toLocaleLowerCase();
+  if(!ak&&bk)return 1;if(ak&&!bk)return -1;
+  return ak.localeCompare(bk)||String(a.title||'').localeCompare(String(b.title||''));
+  });
+ }
  return `<div class="head"><div><h1>សម្ភារៈបង្រៀន</h1><p class="sub">ស្លាយមេរៀន ផែនការ និងសម្ភារៈបង្រៀននៅកន្លែងតែមួយ។</p></div></div>
- <div class="tabs" aria-label="តម្រងសម្ភារៈ">${[['all','ទាំងអស់'],...Object.entries(TYPES)].map(([k,l])=>`<button type="button" class="${lf===k?'on':''}" data-a="lf" data-id="${k}" aria-pressed="${lf===k}">${l}</button>`).join('')}<span style="flex:1"></span><button class="btn" data-a="additem">+ បន្ថែមសម្ភារៈ</button></div>
+ <div class="tabs" aria-label="តម្រងសម្ភារៈ">${[['all','ទាំងអស់'],...Object.entries(TYPES)].map(([k,l])=>`<button type="button" class="${lf===k?'on':''}" data-a="lf" data-id="${k}" aria-pressed="${lf===k}">${l}</button>`).join('')}<span style="flex:1"></span><button type="button" class="btn" data-a="sortlib" aria-pressed="${libSort==='class'}">${libSort==='class'?'Default order':'Sort: Classes'}</button><button class="btn" data-a="additem">+ បន្ថែមសម្ភារៈ</button></div>
  <div class="grid">${its.map(itemCard).join('')||empty('Nothing here yet. Add a link to your slides, a plan or any material.')}</div>`;
 }
 
@@ -431,6 +473,7 @@ function render(){
  $('#main').innerHTML={today:vToday,calendar:vCal,classes:()=>cur?vClass():vClasses(),library:vLib,todo:vTodo}[view]();
  renderSyncBox();
  if(view==='today'||view==='library'||(view==='classes'&&cur))loadUploadedFiles();
+ notifyParentSnapshot();
 }
 
 function hydrateItemCard(id,info){
@@ -1886,6 +1929,7 @@ const A={
   }
  },
  lf:id=>{lf=id;render()},
+ sortlib:()=>{libSort=libSort==='class'?'default':'class';render()},
  day:id=>{selDay=id;render()},
  prev:()=>{cal.setMonth(cal.getMonth()-1);render()},
  next:()=>{cal.setMonth(cal.getMonth()+1);render()},

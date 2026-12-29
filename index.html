@@ -13,7 +13,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Moul&family=Siemreap&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -105,7 +104,7 @@
         <div class="grid grid-4" style="margin-bottom:16px">
           <div class="stat"><div class="stat-icon tint-primary"><span class="icon" data-icon="users"></span></div><div class="k">សិស្សសរុប</div><div class="v" id="stStudents">0</div><div class="n" id="stStudentsSub">—</div></div>
           <div class="stat"><div class="stat-icon tint-success"><span class="icon" data-icon="check"></span></div><div class="k">អវត្តមានថ្ងៃនេះ</div><div class="v" id="stAtt">—</div><div class="n" id="stAttSub">មិនទាន់សម្គាល់</div></div>
-          <div class="stat"><div class="stat-icon tint-warning"><span class="icon" data-icon="award"></span></div><div class="k">មធ្យមភាគថ្នាក់</div><div class="v" id="stAvg">—</div><div class="n" id="stAvgSub">គ្មានពិន្ទុ</div></div>
+          <div class="stat"><div class="stat-icon tint-warning"><span class="icon" data-icon="award"></span></div><div class="k">ភាគរយសិស្សជាប់ខែនេះ</div><div class="v" id="stAvg">—</div><div class="n" id="stAvgSub">មិនទាន់មានពិន្ទុខែនេះ</div></div>
           <div class="stat"><div class="stat-icon tint-violet"><span class="icon" data-icon="database"></span></div><div class="k">បម្រុងទុកចុងក្រោយ</div><div class="v" id="stBackup" style="font-size:16px;padding-top:6px">មិនដែល</div><div class="n" id="stBackupSub">នាំចេញទិន្នន័យ</div></div>
         </div>
         <div class="grid grid-2">
@@ -350,6 +349,7 @@
           <div class="letters-month-filter">
             <label for="letterMonth">ខែ/ឆ្នាំសម្រាប់របាយការណ៍វត្តមាន</label>
             <input type="month" class="input" id="letterMonth">
+            <button class="btn primary" id="exportMonthlyReportBtn"><span class="icon" data-icon="print"></span>នាំចេញរបាយការណ៍សិស្សទាំងអស់ / PDF</button>
           </div>
           <div class="table-wrap">
             <table data-stack><thead><tr><th>សិស្ស</th><th>លេខសម្គាល់</th><th>អាណាព្យាបាល</th><th>អវត្តមាន</th><th>ចំនួនថ្ងៃ</th><th>សកម្មភាព</th></tr></thead><tbody id="letterCandidates"></tbody></table>

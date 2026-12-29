@@ -7,6 +7,24 @@ const SUPABASE_URL = 'https://sujfnfuvkaehkjlsyjsl.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_2VUAGTApwhyZ78DXN-NS0w_vxyPDeV8';
 
 let supabaseClient = null;
+
+function loadSupabaseLibrary(){
+  if(window.supabase?.createClient) return Promise.resolve(window.supabase);
+  const sources = [
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
+    'https://unpkg.com/@supabase/supabase-js@2'
+  ];
+  return sources.reduce((attempt, src) => attempt.catch(() => new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.onload = () => window.supabase?.createClient
+      ? resolve(window.supabase)
+      : reject(new Error('Supabase library loaded without its client API.'));
+    script.onerror = () => reject(new Error('Could not load Supabase from ' + src));
+    document.head.appendChild(script);
+  })), Promise.reject(new Error('Supabase library has not loaded.')));
+}
 let currentUser = null;
 let currentRole = null;
 let currentClassId = null;
@@ -299,6 +317,19 @@ function studentAverage(sid){
   DB.tests.forEach(t => { const r = testResult(t.id, sid); if(r){ sum += r.avg / m * 100; n++; } });
   return n ? sum / n : null;
 }
+function currentMonthPassStats(){
+  const month = todayStr().slice(0, 7);
+  const tests = DB.tests.filter(t => String(t.date || '').slice(0, 7) === month);
+  let eligible = 0, passed = 0;
+  DB.students.forEach(s => {
+    const results = tests.map(t => testResult(t.id, s.id)).filter(Boolean);
+    if(!results.length) return;
+    eligible++;
+    const avg = results.reduce((sum, r) => sum + r.avg, 0) / results.length;
+    if(gradeFromAverage(avg) !== 'F') passed++;
+  });
+  return { month, eligible, passed, percent: eligible ? (passed / eligible) * 100 : null };
+}
 function scoredCount(sid){ let n = 0; DB.tests.forEach(t => { if(testResult(t.id, sid)) n++; }); return n; }
 
 function getStudentDay(sid, dateStr){ return (DB.attendance[dateStr] || {})[sid] || {}; }
@@ -449,6 +480,7 @@ function updateBackupBanner(){
 
 function readTeachingDeskSnapshot(){
   const empty = { classes: [], sched: [], todos: [] };
+  if(window.__teachingDeskSnapshot) return window.__teachingDeskSnapshot;
   try {
     const raw = localStorage.getItem('teaching-desk');
     if(!raw) return empty;
@@ -493,11 +525,13 @@ function renderDashboard(){
   else if(stats.absent + stats.late + stats.excused === 0 && stats.studentsWithAbsence === 0){ $('#stAtt').textContent = '0'; $('#stAttSub').textContent = 'គ្មានអវត្តមានថ្ងៃនេះ'; }
   else { $('#stAtt').textContent = stats.absent; $('#stAttSub').textContent = 'ម៉ោងអវត្តមាន · ' + stats.studentsWithAbsence + ' សិស្ស'; }
 
-  const avgs = DB.students.map(s => studentAverage(s.id)).filter(v => v != null);
-  if(avgs.length){
-    const mean = avgs.reduce((a,b) => a+b, 0) / avgs.length;
-    $('#stAvg').textContent = mean.toFixed(1) + '%'; $('#stAvgSub').textContent = avgs.length + ' សិស្ស';
-  } else { $('#stAvg').textContent = '—'; $('#stAvgSub').textContent = 'គ្មានពិន្ទុ'; }
+  const passStats = currentMonthPassStats();
+  const passMonthNumber = Number(passStats.month.slice(5, 7));
+  const passMonthName = KHMER_MONTHS[passMonthNumber - 1] || passStats.month;
+  $('#stAvg').textContent = passStats.percent == null ? '—' : passStats.percent.toFixed(1) + '%';
+  $('#stAvgSub').textContent = passStats.eligible
+    ? passStats.passed + '/' + passStats.eligible + ' សិស្សជាប់ · ខែ' + passMonthName
+    : 'មិនទាន់មានពិន្ទុខែនេះ';
 
   if(DB.meta.lastBackup){ $('#stBackup').textContent = fmtDate(DB.meta.lastBackup.slice(0,10)); $('#stBackupSub').textContent = 'នាំចេញដោយជោគជ័យ'; }
   else { $('#stBackup').textContent = 'មិនដែល'; $('#stBackupSub').textContent = 'នាំចេញទិន្នន័យ'; }
@@ -1032,6 +1066,136 @@ function renderLetters(){
   $('#letterEmpty').hidden = rows.length > 0;
 }
 
+function monthlyAttendanceTotals(sid, month){
+  const totals = { absent: 0, late: 0, excused: 0 };
+  for(const date of Object.keys(DB.attendance || {})){
+    if(month && date.slice(0, 7) !== month) continue;
+    const day = DB.attendance[date] && DB.attendance[date][sid];
+    if(!day) continue;
+    Object.values(day).forEach(status => {
+      if(status === 'A') totals.absent++;
+      else if(status === 'L') totals.late++;
+      else if(status === 'E') totals.excused++;
+    });
+  }
+  return totals;
+}
+
+const SUBJECT_MAX_POINTS = {
+  'ខ្មែរ': 100, 'ភាសាខ្មែរ': 100, 'គណិត': 100, 'គណិតវិទ្យា': 100,
+  'រូប': 35, 'រូបវិទ្យា': 35, 'គីមី': 25, 'គីមីវិទ្យា': 25,
+  'ជីវ': 35, 'ជីវវិទ្យា': 35, 'ប្រវត្តិ': 33, 'ប្រវត្តិវិទ្យា': 33,
+  'ព័ត៌មានវិទ្យា': 50, 'កុំព្យូទ័រ': 50, 'សីល-ពលរដ្ឋ': 35, 'សីលធម៌-ពលរដ្ឋ': 35,
+  'ផែនដី': 25, 'វិទ្យាផែនដី': 25, 'ភូមិ': 32, 'ភូមិវិទ្យា': 32,
+  'គេហ': 50, 'គេហវិទ្យា': 50, 'អប់រំកាយ': 50, 'អប់រំសុខភាព': 50,
+  'សេដ្ឋកិច្ច': 0, 'សិល្បៈ': 50, 'កសិកម្ម': 50,
+  'ភាសាបរទេស': 25, 'ភាសាអង់គ្លេស': 25
+};
+function subjectMaxPoints(subject){
+  const name = String(subject || '').trim();
+  if(Object.prototype.hasOwnProperty.call(SUBJECT_MAX_POINTS, name)) return SUBJECT_MAX_POINTS[name];
+  const key = Object.keys(SUBJECT_MAX_POINTS).find(k => name.includes(k) || k.includes(name));
+  return key ? SUBJECT_MAX_POINTS[key] : 100;
+}
+
+function exportMonthlyStudentReport(){
+  const month = UI.letterMonth || todayStr().slice(0, 7);
+  const test = activeTestObj() || DB.tests[DB.tests.length - 1];
+  const ranked = test ? rankTest(test.id) : [];
+  const byStudent = new Map(ranked.map(x => [x.s.id, x]));
+  const monthLabel = month ? month.replace('-', ' / ') : todayStr().slice(0, 7);
+  const school = DB.meta.schoolName || DB.meta.honorSchool || '';
+  const className = DB.meta.className || '';
+  const teacher = DB.meta.teacherName || '........................';
+  const pages = studentsSorted().map((s, index) => {
+    const att = monthlyAttendanceTotals(s.id, month);
+    const row = byStudent.get(s.id);
+    const overall = studentAverage(s.id);
+    const scoreText = row ? fmtNum(row.r.total) : '—';
+    const avgText = row ? row.r.avg.toFixed(2) : (overall == null ? '—' : overall.toFixed(2) + '%');
+    const grade = row ? row.r.grade : letterGrade(overall);
+    const rank = row ? row.rank : '—';
+    return '<section class="student-report-page">' +
+      '<header><h1>' + esc(school) + '</h1><h2>របាយការណ៍សិស្សប្រចាំខែ ' + esc(monthLabel) + '</h2>' +
+      '<p>' + (className ? 'ថ្នាក់៖ ' + esc(className) + ' · ' : '') + 'លេខរៀង៖ ' + (index + 1) + '</p></header>' +
+      '<table class="student-info"><tr><th>ឈ្មោះសិស្ស</th><td>' + esc(s.name) + '</td><th>លេខសម្គាល់</th><td>' + esc(s.studentNo || '—') + '</td></tr>' +
+      '<tr><th>ភេទ</th><td>' + esc(s.gender || '—') + '</td><th>អាណាព្យាបាល</th><td>' + esc(s.guardian || '—') + '</td></tr></table>' +
+      '<h3>ពិន្ទុ និងចំណាត់ថ្នាក់' + (test ? ' · ' + esc(test.name) : '') + '</h3>' +
+      '<table><tr><th>ពិន្ទុសរុប</th><th>មធ្យមភាគ</th><th>និទ្ទេស</th><th>ចំណាត់ថ្នាក់</th></tr>' +
+      '<tr><td>' + scoreText + '</td><td>' + avgText + '</td><td>' + esc(grade) + '</td><td>' + rank + '</td></tr></table>' +
+      '<h3>ស្ថិតិវត្តមានប្រចាំខែ</h3>' +
+      '<table><tr><th>អវត្តមាន</th><th>យឺត</th><th>សុំច្បាប់ / មានការអនុញ្ញាត</th><th>សរុប</th></tr>' +
+      '<tr><td>' + att.absent + ' ម៉ោង</td><td>' + att.late + ' ម៉ោង</td><td>' + att.excused + ' ម៉ោង</td><td>' + (att.absent + att.late + att.excused) + ' ម៉ោង</td></tr></table>' +
+      '<div class="report-note">សម្គាល់៖ របាយការណ៍នេះបង្កើតពីទិន្នន័យប្រចាំខែដែលបានជ្រើសរើស។</div>' +
+      '<div class="report-signatures"><div>ហត្ថលេខាមាតាបិតា / អាណាព្យាបាល<br><br>________________________<br>ឈ្មោះ៖ __________________</div><div>គ្រូបន្ទុកថ្នាក់<br><br>________________________<br>ឈ្មោះ៖ ' + esc(teacher) + '</div></div>' +
+      '</section>';
+  }).join('');
+  if(!pages){ toast('មិនទាន់មានសិស្សសម្រាប់នាំចេញទេ។', true); return; }
+  const popup = window.open('', '_blank');
+  if(!popup){ toast('សូមអនុញ្ញាតបង្អួចថ្មី ដើម្បីបង្កើត PDF។', true); return; }
+  popup.document.open();
+  popup.document.write('<!doctype html><html lang="km"><head><meta charset="utf-8"><title>របាយការណ៍សិស្ស ' + esc(monthLabel) + '</title><style>' +
+    '@page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,"Kantumruy Pro",sans-serif;color:#222;margin:0}.student-report-page{min-height:265mm;page-break-after:always;position:relative}.student-report-page:last-child{page-break-after:auto}header{text-align:center;border-bottom:2px solid #333;padding-bottom:10px;margin-bottom:16px}h1{font-size:20px;margin:0 0 6px}h2{font-size:18px;margin:0 0 5px}h3{font-size:15px;margin:18px 0 7px}p{margin:4px 0;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #777;padding:9px 8px;text-align:center}th{background:#f2f2f2;font-weight:700}.student-info th{text-align:left;width:18%}.student-info td{text-align:left;width:32%}.report-note{margin-top:18px;font-size:12px;color:#555}.report-signatures{position:absolute;bottom:10mm;left:0;right:0;display:flex;justify-content:space-between;text-align:center;font-size:13px;line-height:1.5}.report-signatures>div{width:42%}</style></head><body>' + pages + '</body></html>');
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => popup.print(), 300);
+}
+
+// Sample-style academic and attendance report (one A4 page per student).
+function exportMonthlyStudentReportSample(){
+  const month = UI.letterMonth || todayStr().slice(0, 7), test = activeTestObj() || DB.tests[DB.tests.length - 1];
+  const ranked = test ? rankTest(test.id) : [], byStudent = new Map(ranked.map(x => [x.s.id, x]));
+  const school = DB.meta.schoolName || DB.meta.honorSchool || '........................';
+  const office = (DB.meta.letter && DB.meta.letter.office) || 'មន្ទីរអប់រំ យុវជន និងកីឡា ខេត្ត/រាជធានី';
+  const teacher = DB.meta.teacherName || '........................';
+  const monthNumber = Number(month.slice(5, 7));
+  const monthLabel = (monthNumber >= 1 && monthNumber <= 12) ? KHMER_MONTHS[monthNumber - 1] : month.replace('-', ' / ');
+  const reportDate = fmtDate(todayStr());
+  const pages = studentsSorted().map((s, idx) => {
+    const rank = byStudent.get(s.id), scoreRow = test ? ((DB.testScores[test.id] || {})[s.id] || {}) : {};
+    const subjectRows = DB.subjects.map((sub, i) => {
+      const val = scoreRow[sub] == null || scoreRow[sub] === '' ? null : Number(scoreRow[sub]);
+      const max = subjectMaxPoints(sub), grade = val == null || isNaN(val) || max <= 0 ? '—' : gradeFromAverage(val / max * gradingCfg().maxAvg);
+      const comment = grade === 'A' ? 'ល្អប្រសើរ' : grade === 'B' || grade === 'C' ? 'ល្អ' : grade === '—' ? 'មិនទាន់មានពិន្ទុ' : 'ខិតខំបន្ថែម';
+      return '<tr><td>' + (i + 1) + '</td><td class="left">' + esc(sub) + '</td><td>' + toKhDigits(max) + '</td><td>' + (val == null || isNaN(val) ? '—' : fmtNum(val)) + '</td><td>' + grade + '</td><td class="left">' + comment + '</td></tr>';
+    }).join('');
+    const att = monthlyAttendanceTotals(s.id, month), entries = [];
+    Object.keys(DB.attendance || {}).filter(d => d.slice(0, 7) === month).sort().forEach(date => {
+      const day = DB.attendance[date] && DB.attendance[date][s.id]; if(!day) return;
+      const statuses = Object.values(day).filter(Boolean);
+      statuses.forEach(st => entries.push('<tr><td>' + esc(date) + '</td><td>' + (st === 'E' ? 'មានច្បាប់' : st === 'L' ? 'មកយឺត' : 'ឥតច្បាប់') + '</td><td>—</td><td>' + (st === 'E' ? 'បានទទួលការអនុញ្ញាត' : 'បានជូនដំណឹងដល់អាណាព្យាបាល') + '</td></tr>'));
+    });
+    const monthStart = new Date(month + '-01T00:00:00'), nextMonth = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1);
+    let schoolDays = 0, presentDays = 0;
+    for(const cursor = new Date(monthStart); cursor < nextMonth; cursor.setDate(cursor.getDate() + 1)){
+      const date = cursor.toISOString().slice(0, 10), periods = getPeriodsForDate(date, DB.meta);
+      if(!periods.length) continue;
+      schoolDays++;
+      const day = DB.attendance[date] && DB.attendance[date][s.id];
+      if(!day || !Object.keys(day).length) presentDays++;
+    }
+    const attendanceNote = att.excused ? 'មានច្បាប់/ការអនុញ្ញាត' : att.absent ? 'គ្មានមូលហេតុបញ្ជាក់' : 'គ្មាន';
+    const totalMax = DB.subjects.reduce((sum, sub) => sum + subjectMaxPoints(sub), 0);
+    const totalScore = rank ? fmtNum(rank.r.total) : '—', avg = rank ? rank.r.avg.toFixed(2) : '—', overall = studentAverage(s.id);
+    const rankText = rank ? rank.rank + ' / ' + ranked.length : '— / ' + DB.students.length;
+    return '<section class="student-report-page"><div class="kh-header"><b>ព្រះរាជាណាចក្រកម្ពុជា</b><br><b>ជាតិ សាសនា ព្រះមហាក្សត្រ</b></div>' +
+      '<p class="school-name"><b>' + esc(school) + '</b></p>' +
+      '<h1>របាយការណ៍លទ្ធផលសិក្សា និងវត្តមានសិស្ស</h1><p class="center"><b>ប្រចាំ</b> ខែ' + esc(monthLabel) + ' / ឆ្នាំសិក្សា ២០២៦-២០២៧</p>' +
+      '<table class="info"><tr><th>ព័ត៌មានសិស្ស</th><th>ព័ត៌មានថ្នាក់រៀន</th></tr><tr><td><b>ឈ្មោះសិស្ស៖</b> ' + esc(s.name) + '<br><b>អត្តលេខ៖</b> ' + esc(s.studentNo || '—') + '<br><b>ភេទ៖</b> ' + esc(s.gender || '—') + '</td><td><b>ថ្នាក់ទី៖</b> ' + esc(DB.meta.className || '—') + '<br><b>គ្រូបន្ទុកថ្នាក់៖</b> ' + esc(teacher) + '<br><b>កាលបរិច្ឆេទ៖</b> ' + esc(reportDate) + '</td></tr></table>' +
+      '<h2>១. តារាងពិន្ទុ និងលទ្ធផលសិក្សា</h2><table><tr><th>ល.រ</th><th>មុខវិជ្ជា</th><th>ពិន្ទុអតិបរមា</th><th>ពិន្ទុទទួលបាន</th><th>និទ្ទេស</th><th>មតិយោបល់របស់គ្រូ</th></tr>' + subjectRows +
+      '<tr class="total"><th colspan="2">សរុប / មធ្យមភាគ</th><th>' + toKhDigits(totalMax) + '</th><th>' + totalScore + '</th><th>' + (rank ? rank.r.grade : letterGrade(overall)) + '</th><th>ចំណាត់ថ្នាក់៖ ' + rankText + ' · មធ្យមភាគ៖ ' + avg + '</th></tr></table>' +
+      '<h2>២. សង្ខេបវត្តមាន និងអវត្តមាន</h2>' +
+      '<table><tr><th>ថ្ងៃសិក្សាសរុប</th><th>វត្តមាន</th><th>អវត្តមាន (មានច្បាប់)</th><th>អវត្តមាន (ឥតច្បាប់)</th><th>មកយឺត</th><th>កំណត់សម្គាល់ / មូលហេតុសំខាន់ៗ</th></tr>' +
+      '<tr><td>' + schoolDays + ' ថ្ងៃ</td><td>' + presentDays + ' ថ្ងៃ</td><td>' + att.excused + ' ដង</td><td>' + att.absent + ' ដង</td><td>' + att.late + ' ដង</td><td>' + attendanceNote + '</td></tr></table>' +
+      '<h2>៣. សេចក្តីសន្និដ្ឋាន និងហត្ថលេខា</h2><p><b>មតិយោបល់រួមរបស់គ្រូបន្ទុកថ្នាក់៖</b> សិស្សគួរបន្តខិតខំសិក្សា និងចូលរៀនឲ្យបានទៀងទាត់។</p>' +
+      '<table class="sign"><tr><th>មតិ និងហត្ថលេខាអាណាព្យាបាល</th><th>គ្រូបន្ទុកថ្នាក់</th></tr><tr><td>................................<br><br>ហត្ថលេខា៖ ........................</td><td>ថ្ងៃទី...... ខែ...... ឆ្នាំ២០២៦<br><br>ហត្ថលេខា៖ ........................<br>' + esc(teacher) + '</td></tr></table></section>';
+  }).join('');
+  if(!pages){ toast('មិនទាន់មានសិស្សសម្រាប់នាំចេញទេ។', true); return; }
+  const popup = window.open('', '_blank'); if(!popup){ toast('សូមអនុញ្ញាតបង្អួចថ្មី ដើម្បីបង្កើត PDF។', true); return; }
+  popup.document.write('<!doctype html><html lang="km"><head><meta charset="utf-8"><title>របាយការណ៍សិស្ស</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,"Kantumruy Pro",sans-serif;color:#111;font-size:11px}.student-report-page{page-break-after:always}.student-report-page:last-child{page-break-after:auto}.kh-header{text-align:center;font-size:16px;line-height:1.6;margin-bottom:8px}.school-name{text-align:left;font-size:13px;margin:6px 0 10px}h1{text-align:center;font-size:18px;margin:12px 0 4px}h2{font-size:13px;margin:12px 0 6px}.center{text-align:center}.left{text-align:left}p{margin:5px 0;line-height:1.45}table{width:100%;border-collapse:collapse;margin:5px 0}th,td{border:1px solid #555;padding:5px;text-align:center;vertical-align:middle}th{background:#f3f3f3}.info th{font-size:12px}.info td{text-align:left;line-height:1.8}.total th,.total td{font-weight:bold}.sign{margin-top:24px}.sign td{height:78px;line-height:1.7}</style></head><body>' + pages + '</body></html>');
+  popup.document.close(); popup.focus(); setTimeout(() => popup.print(), 300);
+}
+
 function saveLetterSettings(){
   const L = DB.meta.letter;
   L.threshold = Number($('#letterThreshold').value) || 14;
@@ -1508,6 +1672,18 @@ function setupEventListeners(){
   setupTableStacking();
   $('#nav').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if(b) go(b.dataset.tab); });
   $('#teachingDeskFrame').addEventListener('load', setupTeachingDeskFrame);
+  window.addEventListener('message', e => {
+    const frame = $('#teachingDeskFrame');
+    if(!frame || e.source !== frame.contentWindow) return;
+    if(!e.data || e.data.type !== 'teaching-desk-snapshot' || !e.data.data) return;
+    const data = e.data.data;
+    window.__teachingDeskSnapshot = {
+      classes: Array.isArray(data.classes) ? data.classes : [],
+      sched: Array.isArray(data.sched) ? data.sched : [],
+      todos: Array.isArray(data.todos) ? data.todos : []
+    };
+    if(UI.tab === 'dashboard') renderTeachingDeskSummary();
+  });
   $$('#tab-notes [data-td-view]').forEach(button => button.addEventListener('click', () => {
     const view = button.dataset.tdView;
     const frame = $('#teachingDeskFrame');
@@ -1566,6 +1742,7 @@ function setupEventListeners(){
   $('#jsonFile').addEventListener('change', e => { const f = e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => { importJSON(String(r.result), 'replace'); e.target.value = ''; }; r.readAsText(f, 'utf-8'); });
   $('#wipeBtn').addEventListener('click', () => { if(!confirm('លុបទិន្នន័យទាំងអស់? មិនអាចត្រឡប់វិញបាន។')) return; DB = defaultData(); saveDB(); render(); toast('លុបទិន្នន័យទាំងអស់'); });
   $('#letterPrintBtn').addEventListener('click', () => printDoc('printing-letter'));
+  $('#exportMonthlyReportBtn').addEventListener('click', exportMonthlyStudentReportSample);
   $('#placeChips').addEventListener('click', e => { const b = e.target.closest('[data-place]'); if(!b) return; $('#letterMeetPlace').value = PLACE_OPTS[Number(b.dataset.place)] || ''; saveLetterSettings(); });
   window.addEventListener('resize', fitLetter);
   $('#letterClose').addEventListener('click', closeLetter);
@@ -1880,7 +2057,8 @@ async function checkSession() {
   fillIcons();
   setupEventListeners(); // attach once at boot so the Log In button works before login
   try {
-    supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const supabaseLibrary = await loadSupabaseLibrary();
+    supabaseClient = supabaseLibrary.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session) {
       currentUser = session.user;
