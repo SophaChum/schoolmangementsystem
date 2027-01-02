@@ -1,6 +1,7 @@
 -- Run this in the Supabase SQL Editor.
 -- It creates a read-only public RPC for the ranking screen without exposing
--- the classes table directly to anonymous users.
+-- the classes table directly to anonymous users. Anyone can call it, so it must
+-- never return birth dates, phone numbers, addresses, guardians or notes.
 
 create or replace function public.get_public_classes()
 returns table(id text, name text, data jsonb)
@@ -14,6 +15,7 @@ as $$
     c.name::text,
     jsonb_build_object(
       'meta', jsonb_build_object(
+        'version', c.data->'meta'->'version',
         'className', c.data->'meta'->>'className',
         'grading', c.data->'meta'->'grading'
       ),
@@ -21,8 +23,7 @@ as $$
         select jsonb_agg(jsonb_build_object(
           'id', s->>'id',
           'name', s->>'name',
-          'gender', s->>'gender',
-          'dob', s->>'dob'
+          'gender', s->>'gender'
         ))
         from jsonb_array_elements(coalesce(c.data->'students', '[]'::jsonb)) s
       ), '[]'::jsonb),

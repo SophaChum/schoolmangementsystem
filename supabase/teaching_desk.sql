@@ -49,6 +49,7 @@ create table if not exists public.td_todos (
   class_id text references public.td_classes(id) on delete set null,
   text text not null,
   done boolean not null default false,
+  details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

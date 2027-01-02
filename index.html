@@ -2,6 +2,8 @@
 <html lang="km">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/ https://unpkg.com/@supabase/ https://cdn.sheetjs.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://sujfnfuvkaehkjlsyjsl.supabase.co wss://sujfnfuvkaehkjlsyjsl.supabase.co; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4f46e5">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,44 +15,55 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Moul&family=Siemreap&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <!-- LOGIN SCREEN -->
-<div id="loginScreen">
-  <div class="login-box">
-    <div class="brand-icon" style="margin: 0 auto 20px;"><img src="Logo.png" alt="Logo"></div>
-    <h2 style="margin-bottom: 20px;">ចូលប្រើប្រាស់ប្រព័ន្ធ</h2>
-    <div class="field"><input class="input" type="email" id="loginEmail" placeholder="អ៊ីមែល (Email)" autocomplete="username"></div>
-    <div class="field"><input class="input" type="password" id="loginPassword" placeholder="លេខសម្ងាត់ (Password)" autocomplete="current-password"></div>
-    <button class="btn primary" id="loginBtn" style="width: 100%; justify-content: center;">ចូល (Log In)</button>
-    <button class="btn" id="publicRankingBtn" style="width: 100%; justify-content: center; margin-top: 10px;">មើលចំណាត់ថ្នាក់</button>
-    <p id="loginError" style="color: var(--danger); font-size: 13px; margin-top: 15px; height: 18px;"></p>
-  </div>
+<div id="loginScreen" class="is-booting">
+  <div class="login-boot" role="status"><img src="Logo.png" alt=""><span>កំពុងផ្ទុក…</span></div>
+  <form class="login-box" id="loginForm" novalidate>
+    <div class="brand-icon login-logo"><img src="Logo.png" alt=""></div>
+    <h1 class="login-title">គ្រប់គ្រងសិស្ស</h1>
+    <p class="login-sub">ចូលប្រើប្រាស់ប្រព័ន្ធ</p>
+    <div class="field"><label for="loginEmail">អ៊ីមែល</label><input class="input" type="email" id="loginEmail" placeholder="name@example.com" autocomplete="username" aria-describedby="loginError"></div>
+    <div class="field"><label for="loginPassword">លេខសម្ងាត់</label>
+      <div class="password-wrap"><input class="input" type="password" id="loginPassword" autocomplete="current-password" aria-describedby="loginError"><button type="button" id="togglePassword" aria-pressed="false">បង្ហាញ</button></div>
+    </div>
+    <p id="loginError" class="login-error" role="alert"></p>
+    <button class="btn primary login-btn" id="loginBtn" type="submit">ចូល (Log In)</button>
+    <div class="login-or"><span>សម្រាប់សិស្ស និងមាតាបិតា</span></div>
+    <button class="btn login-btn" id="publicRankingBtn" type="button">មើលចំណាត់ថ្នាក់</button>
+  </form>
 </div>
 
 <!-- PUBLIC RANKING SCREEN -->
-<div id="publicRankingScreen" class="public-ranking-screen" hidden>
+<div id="publicRankingScreen" class="public-ranking-screen" role="region" aria-labelledby="publicRankingTitle" hidden>
   <div class="public-ranking-shell">
-    <div class="public-ranking-head">
-      <div class="public-ranking-title-block">
-        <span class="ranking-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10l-1 13H8z"/><path d="M7 6H4v3a3 3 0 0 0 3 3M17 6h3v3a3 3 0 0 1-3 3"/></svg></span>
-        <div>
-          <h2 class="public-ranking-title">មើលចំណាត់ថ្នាក់</h2>
-          <p class="public-ranking-subtitle">ជ្រើសរើសថ្នាក់ និងឈ្មោះសិស្ស</p>
-        </div>
+    <header class="public-ranking-head">
+      <img src="Logo.png" alt="">
+      <div>
+        <h1 id="publicRankingTitle" tabindex="-1">មើលចំណាត់ថ្នាក់</h1>
+        <p>ជ្រើសរើសថ្នាក់ រួចចុចលើឈ្មោះសិស្សដើម្បីមើលពិន្ទុលម្អិត</p>
       </div>
-      <button class="btn sm" id="publicRankingClose">ត្រឡប់ក្រោយ</button>
-    </div>
+      <button class="btn" id="publicRankingClose" type="button">ត្រឡប់ក្រោយ</button>
+    </header>
     <div class="public-ranking-filters">
-      <div class="field"><label>ថ្នាក់</label><select class="input" id="publicClassSelect"><option value="">— ជ្រើសរើសថ្នាក់ —</option></select></div>
-      <div class="field"><label>សិស្ស</label><select class="input" id="publicStudentSelect" disabled><option value="">— ជ្រើសរើសសិស្ស —</option></select></div>
-      <div class="field"><label>ការប្រឡង</label><select class="input" id="publicTestSelect" disabled><option value="">— ជ្រើសរើសការប្រឡង —</option></select></div>
+      <div class="field"><label for="publicClassSelect">ថ្នាក់</label><select class="input" id="publicClassSelect" disabled><option value="">— ជ្រើសរើសថ្នាក់ —</option></select></div>
+      <div class="field"><label for="publicTestSelect">ការប្រឡង</label><select class="input" id="publicTestSelect" disabled><option value="">— ជ្រើសរើសការប្រឡង —</option></select></div>
+      <div class="field"><label for="publicStudentSelect">សិស្ស</label><select class="input" id="publicStudentSelect" disabled><option value="">— ជ្រើសរើសសិស្ស —</option></select></div>
     </div>
-    <div id="publicRankingMessage" class="public-ranking-message"></div>
-    <div id="publicStudentCard" class="public-student-card" hidden></div>
+    <div class="public-ranking-message" role="status"><span id="publicRankingMessage"></span> <button class="btn sm" id="publicRankingRetry" type="button" hidden>ព្យាយាមម្ដងទៀត</button></div>
+    <div class="public-ranking-body" id="publicRankingBody" hidden>
+      <section class="public-rank-list" aria-labelledby="publicRankTitle">
+        <div class="public-rank-top"><div><h2 id="publicRankTitle"></h2><p id="publicRankInfo"></p></div>
+          <input class="input" type="search" id="publicRankSearch" placeholder="ស្វែងរកឈ្មោះ…" aria-label="ស្វែងរកឈ្មោះសិស្ស"></div>
+        <table id="publicRankTable"><thead><tr><th scope="col">ចំណាត់</th><th scope="col">សិស្ស</th><th scope="col" class="num pr-total">ពិន្ទុសរុប</th><th scope="col" class="num">មធ្យមភាគ</th><th scope="col">និទ្ទេស</th></tr></thead><tbody id="publicRankBody"></tbody></table>
+        <div class="empty" id="publicRankEmpty" hidden></div>
+      </section>
+      <section id="publicStudentCard" class="public-student-card" tabindex="-1" aria-label="ពិន្ទុលម្អិតរបស់សិស្ស"></section>
+    </div>
   </div>
 </div>
 
@@ -64,12 +77,12 @@
         <div class="brand-sub" id="brandSub">Cloud</div>
       </div>
     </div>
-    <nav class="nav" id="nav">
+    <nav class="nav" id="nav" aria-label="ម៉ឺនុយមេ">
       <button class="nav-item active" data-tab="dashboard"><span class="icon" data-icon="dashboard"></span><span>ផ្ទាំងគ្រប់គ្រង</span></button>
       <button class="nav-item" data-tab="students"><span class="icon" data-icon="users"></span><span>សិស្ស</span></button>
       <button class="nav-item" data-tab="attendance"><span class="icon" data-icon="calendar"></span><span>វត្តមាន</span></button>
       <button class="nav-item" data-tab="grades"><span class="icon" data-icon="award"></span><span>ពិន្ទុ</span></button>
-      <button class="nav-item" data-tab="notes"><span class="icon" data-icon="note"></span><span>សម្ភារៈ និងកិច្ចការបង្រៀន</span></button>
+      <button class="nav-item" data-tab="notes"><span class="icon" data-icon="note"></span><span class="nav-long">សម្ភារៈ និងកិច្ចការបង្រៀន</span><span class="nav-short" aria-hidden="true">បង្រៀន</span></button>
       <button class="nav-item" data-tab="letters"><span class="icon" data-icon="mail"></span><span>អញ្ជើញមាតាបិតា</span></button>
       <button class="nav-item" data-tab="backup"><span class="icon" data-icon="database"></span><span>បម្រុងទុក</span></button>
     </nav>
@@ -85,8 +98,8 @@
         <div class="topbar-sub" id="pageSub">ទិដ្ឋភាពទូទៅនៃសាលា</div>
       </div>
       <div class="topbar-actions">
-        <div id="syncStatus" class="saved"><span class="icon sm" data-icon="cloud"></span> បានរក្សាទុក</div>
-        <button class="btn sm danger mobile-only" id="logoutBtnTop" title="ចាកចេញ"><span class="icon" data-icon="x"></span></button>
+        <div id="syncStatus" class="saved" role="status"><span class="icon sm" data-icon="cloud"></span> បានរក្សាទុក</div>
+        <button class="btn sm danger mobile-only" id="logoutBtnTop" title="ចាកចេញ" aria-label="ចាកចេញ"><span class="icon" data-icon="x"></span></button>
         <span class="badge gray" id="studentCountPill"><span class="icon" data-icon="users"></span><span id="studentCountText">0 សិស្ស</span></span>
       </div>
     </header>
@@ -101,30 +114,58 @@
 
       <!-- DASHBOARD -->
       <section class="tab active" id="tab-dashboard">
+        <div class="dash-hero">
+          <div><h2 id="dashClass"></h2><p id="dashDate"></p></div>
+          <div class="dash-actions">
+            <button class="btn primary" type="button" data-goto="attendance" data-act="att-today"><span class="icon" data-icon="calendar"></span>កត់វត្តមាន</button>
+            <button class="btn" type="button" data-goto="grades"><span class="icon" data-icon="edit"></span>បញ្ចូលពិន្ទុ</button>
+            <button class="btn" type="button" data-goto="students" data-act="add-student"><span class="icon" data-icon="plus"></span>បន្ថែមសិស្ស</button>
+          </div>
+        </div>
         <div class="grid grid-4" style="margin-bottom:16px">
-          <div class="stat"><div class="stat-icon tint-primary"><span class="icon" data-icon="users"></span></div><div class="k">សិស្សសរុប</div><div class="v" id="stStudents">0</div><div class="n" id="stStudentsSub">—</div></div>
-          <div class="stat"><div class="stat-icon tint-success"><span class="icon" data-icon="check"></span></div><div class="k">អវត្តមានថ្ងៃនេះ</div><div class="v" id="stAtt">—</div><div class="n" id="stAttSub">មិនទាន់សម្គាល់</div></div>
-          <div class="stat"><div class="stat-icon tint-warning"><span class="icon" data-icon="award"></span></div><div class="k">ភាគរយសិស្សជាប់ខែនេះ</div><div class="v" id="stAvg">—</div><div class="n" id="stAvgSub">មិនទាន់មានពិន្ទុខែនេះ</div></div>
-          <div class="stat"><div class="stat-icon tint-violet"><span class="icon" data-icon="database"></span></div><div class="k">បម្រុងទុកចុងក្រោយ</div><div class="v" id="stBackup" style="font-size:16px;padding-top:6px">មិនដែល</div><div class="n" id="stBackupSub">នាំចេញទិន្នន័យ</div></div>
+          <button type="button" class="stat" data-goto="students"><span class="stat-icon tint-primary"><span class="icon" data-icon="users"></span></span><span class="k">សិស្សសរុប</span><span class="v" id="stStudents">0</span><span class="n" id="stStudentsSub">—</span></button>
+          <button type="button" class="stat" data-goto="attendance" data-act="att-today"><span class="stat-icon tint-danger"><span class="icon" data-icon="calendar"></span></span><span class="k">អវត្តមានថ្ងៃនេះ</span><span class="v" id="stAtt">—</span><span class="n" id="stAttSub">មិនទាន់សម្គាល់</span></button>
+          <button type="button" class="stat" data-goto="grades"><span class="stat-icon tint-warning"><span class="icon" data-icon="award"></span></span><span class="k">ភាគរយសិស្សជាប់ខែនេះ</span><span class="v" id="stAvg">—</span><span class="n" id="stAvgSub">មិនទាន់មានពិន្ទុខែនេះ</span></button>
+          <button type="button" class="stat" data-goto="backup"><span class="stat-icon tint-violet"><span class="icon" data-icon="database"></span></span><span class="k">បម្រុងទុកចុងក្រោយ</span><span class="v" id="stBackup" style="font-size:16px;padding-top:6px">មិនដែល</span><span class="n" id="stBackupSub">នាំចេញទិន្នន័យ</span></button>
         </div>
         <div class="grid grid-2">
           <div class="card">
-            <div class="card-h"><span class="icon" data-icon="note" style="color:var(--primary)"></span><div><h2>សម្ភារៈ និងកិច្ចការបង្រៀន</h2></div></div>
-            <div class="sub">ផែនការមេរៀន កាលវិភាគ សម្ភារៈ និងកិច្ចការដែលត្រូវធ្វើ</div>
-            <div id="dashNotes"></div>
+            <div class="card-h"><span class="icon" data-icon="users" style="color:var(--primary)"></span><div><h2>អវត្តមានថ្ងៃនេះ</h2></div><button class="btn sm card-link" type="button" data-goto="attendance" data-act="att-today">មើលវត្តមាន</button></div>
+            <div class="sub">សិស្សអវត្តមាន យឺត ឬសុំច្បាប់ និងលេខទូរស័ព្ទទំនាក់ទំនង</div>
+            <div id="dashToday"></div>
           </div>
           <div class="card">
-            <div class="card-h"><span class="icon" data-icon="settings" style="color:var(--primary)"></span><div><h2>ការកំណត់ថ្នាក់</h2></div></div>
-            <div class="sub">បង្ហាញលើផ្ទាំងគ្រប់គ្រង</div>
-            <div class="field"><label>ឈ្មោះសាលា</label><input class="input" id="setSchool" placeholder="ឧ. វិទ្យាល័យ ហ៊ុន សែន"></div>
-            <div class="field"><label>ថ្នាក់ / ក្រុម</label><input class="input" id="setClass" placeholder="ឧ. ថ្នាក់ទី ៨ ក"></div>
-            <div class="field" style="margin-bottom:10px">
-              <label>កាលវិភាគប្រចាំសប្តាហ៍</label>
+            <div class="card-h"><span class="icon" data-icon="alert" style="color:var(--primary)"></span><div><h2>សិស្សត្រូវតាមដាន</h2></div><button class="btn sm card-link" type="button" data-goto="letters">លិខិតអញ្ជើញ</button></div>
+            <div class="sub">អវត្តមានច្រើនខែនេះ ឬមធ្យមភាគក្រោមកម្រិតជាប់</div>
+            <div id="dashAttention"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="icon" data-icon="chart" style="color:var(--primary)"></span><div><h2>អវត្តមានតាមថ្ងៃ</h2></div></div>
+            <div class="sub" id="dashTrendSub"></div>
+            <ul class="trend" id="dashTrend"></ul>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="icon" data-icon="award" style="color:var(--primary)"></span><div><h2>លទ្ធផលប្រឡងចុងក្រោយ</h2></div><button class="btn sm card-link" type="button" data-goto="grades" data-act="latest-test">មើលពិន្ទុ</button></div>
+            <div class="sub" id="dashTestSub"></div>
+            <div id="dashTest"></div>
+          </div>
+          <div class="card dash-wide">
+            <div class="card-h"><span class="icon" data-icon="note" style="color:var(--primary)"></span><div><h2>ការបង្រៀនថ្ងៃនេះ</h2></div><button class="btn sm card-link" type="button" data-goto="notes">បើកសម្ភារៈបង្រៀន</button></div>
+            <div id="dashNotes"></div>
+          </div>
+          <details class="card dash-wide dash-settings" id="dashSettings">
+            <summary><span class="icon" data-icon="settings"></span><h2>ការកំណត់ថ្នាក់</h2><span class="dash-chevron" aria-hidden="true">›</span></summary>
+            <div class="row">
+              <div class="field"><label for="setSchool">ឈ្មោះសាលា</label><input class="input" id="setSchool" placeholder="ឧ. វិទ្យាល័យ ហ៊ុន សែន"></div>
+              <div class="field"><label for="setClass">ថ្នាក់ / ក្រុម</label><input class="input" id="setClass" placeholder="ឧ. ថ្នាក់ទី ៨ ក"></div>
+            </div>
+            <div class="field" role="group" aria-labelledby="setScheduleLabel">
+              <label id="setScheduleLabel">កាលវិភាគប្រចាំសប្តាហ៍</label>
               <label class="checkbox-row"><input type="checkbox" id="setSat"> មានថ្នាក់ថ្ងៃសៅរ៍ (7:00–11:00)</label>
               <label class="checkbox-row"><input type="checkbox" id="setPM"> មានវេនរសៀល (14:00–17:00) ចន្ទ–សុក្រ</label>
             </div>
             <button class="btn primary" id="saveSettingsBtn"><span class="icon" data-icon="save"></span>រក្សាទុកការកំណត់</button>
-          </div>
+          </details>
         </div>
       </section>
 
@@ -134,68 +175,98 @@
           <div class="toolbar">
             <div class="search-wrap">
               <span class="icon" data-icon="search"></span>
-              <input class="input" id="studentSearch" placeholder="ស្វែងរកឈ្មោះ លេខសម្គាល់ ឬអាណាព្យាបាល…">
+              <input class="input" type="search" id="studentSearch" aria-label="ស្វែងរកសិស្ស" placeholder="ឈ្មោះ លេខសម្គាល់ ឬទូរស័ព្ទ…">
             </div>
+            <label class="stu-sort">តម្រៀបតាម
+              <select class="input" id="studentSort">
+                <option value="name">ឈ្មោះ</option>
+                <option value="no">លេខសម្គាល់</option>
+                <option value="absent">អវត្តមានច្រើនជាងគេ</option>
+                <option value="avg">មធ្យមភាគខ្ពស់ជាងគេ</option>
+              </select>
+            </label>
             <span class="spacer"></span>
-            <button class="btn" id="importCsvBtn"><span class="icon" data-icon="upload"></span>នាំចូល CSV</button>
-            <button class="btn" id="exportCsvBtn"><span class="icon" data-icon="download"></span>នាំចេញ CSV</button>
             <button class="btn primary" id="addStudentBtn"><span class="icon" data-icon="plus"></span>បន្ថែមសិស្ស</button>
           </div>
-          <div class="table-wrap">
-            <table data-stack>
+          <div class="view-tabs" id="studentViews" role="group" aria-label="បង្ហាញសិស្ស">
+            <button type="button" data-sview="all"></button>
+            <button type="button" data-sview="absent"></button>
+            <button type="button" data-sview="missing"></button>
+          </div>
+          <p class="hint stu-count" id="studentsCount" role="status"></p>
+          <div class="table-wrap" id="studentsWrap">
+            <table id="studentsTable">
               <thead><tr>
-                <th>លេខរៀង</th><th>លេខសម្គាល់</th><th>ឈ្មោះ</th><th>ភេទ</th>
-                <th>អាណាព្យាបាល</th><th>ទូរស័ព្ទ</th><th>អវត្តមាន (ម៉ោង)</th><th>មធ្យមភាគ</th><th></th>
+                <th scope="col">ល.រ</th><th scope="col">សិស្ស</th><th scope="col">អាណាព្យាបាល</th>
+                <th scope="col">អវត្តមាន</th><th scope="col">មធ្យមភាគ</th><th scope="col"><span class="sr-only">សកម្មភាព</span></th>
               </tr></thead>
               <tbody id="studentsBody"></tbody>
             </table>
           </div>
           <div id="studentsEmpty" class="empty" hidden>
             <span class="icon" data-icon="users"></span>
-            <div>មិនទាន់មានសិស្សនៅឡើយទេ។ ចុច <b>បន្ថែមសិស្ស</b> ឬនាំចូលឯកសារ CSV។</div>
+            <div id="studentsEmptyText"></div>
+          </div>
+        </div>
+        <details class="card dash-settings" id="studentFiles">
+          <summary><span class="icon" data-icon="file"></span><h2>នាំចូល និងនាំចេញបញ្ជីសិស្ស (CSV)</h2><span class="dash-chevron" aria-hidden="true">›</span></summary>
+          <p class="hint">បញ្ចូលសិស្សច្រើននាក់ក្នុងពេលតែមួយ៖ ទាញយកគំរូ បំពេញក្នុង Excel រួចរក្សាទុកជា <b>CSV UTF-8</b> ហើយនាំចូលវិញ។ សិស្សដែលមានលេខសម្គាល់ដូចគ្នានឹងត្រូវរំលង។</p>
+          <div class="stu-files">
+            <button class="btn" type="button" id="csvTemplateBtn"><span class="icon" data-icon="file"></span>ទាញយកគំរូ</button>
+            <button class="btn primary" type="button" id="importCsvBtn"><span class="icon" data-icon="upload"></span>នាំចូល CSV</button>
+            <button class="btn" type="button" id="exportCsvBtn"><span class="icon" data-icon="download"></span>នាំចេញ CSV</button>
           </div>
           <input type="file" id="csvFile" accept=".csv,text/csv" hidden>
-        </div>
+        </details>
       </section>
 
       <!-- ATTENDANCE -->
       <section class="tab" id="tab-attendance">
         <div class="card">
           <div class="toolbar">
-            <label style="font-size:13px;font-weight:600;color:var(--muted)">កាលបរិច្ឆេទ</label>
-            <input type="date" class="input" id="attDate" style="max-width:190px">
-            <span class="spacer"></span>
-            <button class="btn danger" id="attClear"><span class="icon" data-icon="trash"></span>សម្អាតថ្ងៃនេះ</button>
+            <div class="date-nav" role="group" aria-label="កាលបរិច្ឆេទ">
+              <button class="btn icon-only" id="attPrev" type="button" title="ថ្ងៃសិក្សាមុន" aria-label="ថ្ងៃសិក្សាមុន">‹</button>
+              <input type="date" class="input" id="attDate" aria-label="កាលបរិច្ឆេទ">
+              <button class="btn icon-only" id="attNext" type="button" title="ថ្ងៃសិក្សាបន្ទាប់" aria-label="ថ្ងៃសិក្សាបន្ទាប់">›</button>
+              <button class="btn" id="attToday" type="button">ថ្ងៃនេះ</button>
+            </div>
+            <div class="search-wrap">
+              <span class="icon" data-icon="search"></span>
+              <input class="input" type="search" id="attSearch" placeholder="ស្វែងរកសិស្ស…" aria-label="ស្វែងរកសិស្ស">
+            </div>
           </div>
           <div class="day-info" id="dayInfo"></div>
-          <div class="period-legend">
-            <span class="lg"><span class="sw P"></span>មានវត្តមាន</span>
-            <span class="lg"><span class="sw A"></span>អវត្តមាន</span>
-            <span class="lg"><span class="sw L"></span>យឺត</span>
-            <span class="lg"><span class="sw E"></span>សុំច្បាប់</span>
+          <div class="att-bar" id="attBar">
+            <span class="att-bar-label" id="attPickLabel">ចុចម៉ោងដើម្បីកត់ជា</span>
+            <div class="att-pick" id="attPick" role="group" aria-labelledby="attPickLabel">
+              <button type="button" data-st="A" aria-pressed="true"><span class="att-sym">A</span>អវត្តមាន</button>
+              <button type="button" data-st="L" aria-pressed="false"><span class="att-sym">L</span>យឺត</button>
+              <button type="button" data-st="E" aria-pressed="false"><span class="att-sym">E</span>សុំច្បាប់</button>
+            </div>
+            <span class="hint att-tip">ចុចម្ដងទៀតដើម្បីដកចេញ · ម៉ោងដែលមិនបានកត់ = មានវត្តមាន</span>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>សិស្ស</th><th>លេខសម្គាល់</th><th>ម៉ោងប្រចាំថ្ងៃ</th><th>សរុប</th><th>សកម្មភាពរហ័ស</th></tr></thead>
+          <div class="view-tabs" id="attViews" role="group" aria-label="បង្ហាញសិស្ស">
+            <button type="button" data-aview="all" aria-pressed="true">សិស្សទាំងអស់</button>
+            <button type="button" data-aview="marked" aria-pressed="false">មានកំណត់ត្រា</button>
+          </div>
+          <div class="table-wrap" id="attWrap">
+            <table id="attTable">
+              <thead id="attHead"></thead>
               <tbody id="attBody"></tbody>
             </table>
           </div>
           <div id="attEmpty" class="empty" hidden><span class="icon" data-icon="calendar"></span><div>សូមបន្ថែមសិស្សជាមុនសិន។</div></div>
-          <div class="divider"></div>
-          <div class="hint" id="attSummary"></div>
-        </div>
-        <div class="card attendance-export-card">
-          <div class="card-h">
-            <span class="attendance-export-icon"><span class="icon" data-icon="download"></span></span>
-            <div>
-              <h2>នាំចេញវត្តមានទៅ Excel</h2>
-              <p class="sub">ជ្រើសរើសរយៈពេលដែលត្រូវនាំចេញ</p>
-            </div>
+          <div class="att-foot" id="attFoot">
+            <div class="hint" id="attSummary"></div>
+            <button class="btn danger sm" id="attClear" type="button"><span class="icon" data-icon="trash"></span>សម្អាតថ្ងៃដែលបានជ្រើស</button>
           </div>
+        </div>
+        <details class="card attendance-export-card dash-settings" id="attExport">
+          <summary><span class="icon" data-icon="download"></span><h2>នាំចេញវត្តមានទៅ Excel</h2><span class="dash-chevron" aria-hidden="true">›</span></summary>
           <div class="attendance-export-grid">
             <div class="attendance-export-option">
               <div>
-                <h3 class="attendance-export-title">វត្តមានថ្ងៃនេះ</h3>
+                <h3 class="attendance-export-title">វត្តមានប្រចាំថ្ងៃ</h3>
                 <p class="attendance-export-description">នាំចេញតាមកាលបរិច្ឆេទដែលបានជ្រើសរើសខាងលើ</p>
               </div>
               <button class="btn" id="xlsToday"><span class="icon" data-icon="calendar"></span>នាំចេញ</button>
@@ -219,160 +290,180 @@
               <button class="btn" id="xlsAll"><span class="icon" data-icon="database"></span>នាំចេញ</button>
             </div>
           </div>
-        </div>
+        </details>
       </section>
 
       <!-- GRADES -->
       <section class="tab" id="tab-grades">
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="file" style="color:var(--primary)"></span><div><h2>មុខវិជ្ជា</h2></div></div>
-          <div id="subjectChips" style="margin-bottom:8px"></div>
-          <div class="toolbar" style="margin-top:6px;margin-bottom:0">
-            <input class="input" id="newSubject" placeholder="បន្ថែមមុខវិជ្ជាថ្មី…" style="max-width:240px">
-            <button class="btn" id="addSubjectBtn"><span class="icon" data-icon="plus"></span>បន្ថែម</button>
+        <div class="card" id="scoreCard">
+          <div class="exam-bar">
+            <div class="field"><label for="testSelect">ការប្រឡង</label><select class="input" id="testSelect"></select></div>
+            <button class="btn" id="newTestToggle" type="button" aria-expanded="false" aria-controls="newTestForm"><span class="icon" data-icon="plus"></span>ការប្រឡងថ្មី</button>
+            <button class="btn danger" id="deleteTestBtn" type="button" data-testdel><span class="icon" data-icon="trash"></span>លុបការប្រឡង</button>
+          </div>
+          <form class="new-test" id="newTestForm" hidden>
+            <div class="field"><label for="tType">ប្រភេទ</label>
+              <select class="input" id="tType">
+                <option value="monthly">ប្រឡងប្រចាំខែ (Monthly)</option>
+                <option value="semester">ប្រឡងឆមាស (Semester)</option>
+                <option value="pretest">តេស្តមុន (Pre-test)</option>
+                <option value="other">ផ្សេងៗ (Other)</option>
+              </select>
+            </div>
+            <div class="field" id="tMonthField"><label for="tMonth">ខែ</label><select class="input" id="tMonth"><option value="0">មករា</option><option value="1">កុម្ភៈ</option><option value="2">មីនា</option><option value="3">មេសា</option><option value="4">ឧសភា</option><option value="5">មិថុនា</option><option value="6">កក្កដា</option><option value="7">សីហា</option><option value="8">កញ្ញា</option><option value="9">តុលា</option><option value="10">វិច្ឆិកា</option><option value="11">ធ្នូ</option></select></div>
+            <div class="field" id="tSemesterField"><label for="tSemester">ឆមាស</label><select class="input" id="tSemester"><option value="1">ឆមាសទី១</option><option value="2">ឆមាសទី២</option></select></div>
+            <div class="field" id="tCustomField"><label for="tCustom">ឈ្មោះការប្រឡង</label><input class="input" id="tCustom" placeholder="ឧ. ពាក់កណ្ដាលឆមាស"></div>
+            <div class="field"><label for="tDate">កាលបរិច្ឆេទ</label><input type="date" class="input" id="tDate"></div>
+            <button class="btn primary" id="addTestBtn" type="submit">បង្កើត</button>
+          </form>
+          <div class="exam-stats" id="rankSummary" role="status"></div>
+          <div class="view-tabs" role="group" aria-label="ទិដ្ឋភាពពិន្ទុ">
+            <button type="button" data-gview="scores">បញ្ចូលពិន្ទុ</button>
+            <button type="button" data-gview="ranking">ចំណាត់ថ្នាក់</button>
+          </div>
+
+          <div id="gradeScores">
+            <div class="toolbar">
+              <div class="search-wrap"><span class="icon" data-icon="search"></span><input class="input" type="search" id="scoreSearch" placeholder="ស្វែងរកសិស្ស…" aria-label="ស្វែងរកសិស្ស"></div>
+              <span class="spacer"></span>
+              <button class="btn" id="scoreTemplateBtn" type="button"><span class="icon" data-icon="download"></span>ទាញយកគំរូ Excel</button>
+              <button class="btn" id="importScoresBtn" type="button"><span class="icon" data-icon="upload"></span>នាំចូលពី Excel</button>
+              <input type="file" id="scoreFile" accept=".xlsx,.xls,.csv" hidden>
+            </div>
+            <div class="table-wrap score-wrap">
+              <table data-stack id="scoreTable"><thead id="scoreHead"></thead><tbody id="scoreBody"></tbody></table>
+            </div>
+            <div id="scoreEmpty" class="empty" hidden><span class="icon" data-icon="award"></span><div></div></div>
+            <p class="hint score-hint" id="scoreHint">ចុច Enter ឬ ↑ ↓ ដើម្បីប្ដូរសិស្ស។ ប្រអប់ពណ៌លឿង = ពិន្ទុលើសពិន្ទុអតិបរមារបស់មុខវិជ្ជា។ ពិន្ទុរក្សាទុកដោយស្វ័យប្រវត្តិ។</p>
+          </div>
+
+          <div id="gradeRanking" hidden>
+            <div class="toolbar">
+              <button class="btn primary" id="exportRankBtn" type="button"><span class="icon" data-icon="download"></span>នាំចេញ Excel</button>
+              <button class="btn" id="exportRankHtmlBtn" type="button"><span class="icon" data-icon="print"></span>បោះពុម្ពតារាង</button>
+              <button class="btn" id="honorBtn" type="button"><span class="icon" data-icon="award"></span>តារាងកិត្តិយស (Top 5)</button>
+            </div>
+            <div class="table-wrap">
+              <table data-stack><thead><tr><th>ចំណាត់ថ្នាក់</th><th>សិស្ស</th><th>ពិន្ទុសរុប</th><th>មធ្យមភាគ</th><th>និទ្ទេស</th></tr></thead><tbody id="rankBody"></tbody></table>
+            </div>
+            <div id="rankEmpty" class="empty" hidden><span class="icon" data-icon="chart"></span><div>មិនទាន់មានពិន្ទុសម្រាប់ការប្រឡងនេះទេ។</div></div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="chart" style="color:var(--primary)"></span><div><h2>របៀបគណនា</h2></div></div>
-          <div class="toolbar" style="margin-bottom:8px">
-            <span class="hint">មធ្យមភាគ = ពិន្ទុសរុប ÷</span>
-            <input type="number" class="input" id="gDivisor" min="0.1" step="0.1" style="max-width:110px">
-            <span class="hint">មធ្យមភាគអតិបរមា</span>
-            <input type="number" class="input" id="gMaxAvg" min="1" step="1" style="max-width:110px">
+
+        <details class="card dash-settings" id="gradeSettings">
+          <summary><span class="icon" data-icon="settings"></span><h2>មុខវិជ្ជា និងរបៀបគណនា</h2><span class="dash-chevron" aria-hidden="true">›</span></summary>
+          <h3 class="settings-title">មុខវិជ្ជា</h3>
+          <div id="subjectChips"></div>
+          <form class="toolbar" id="subjectForm">
+            <input class="input" id="newSubject" placeholder="បន្ថែមមុខវិជ្ជាថ្មី…" aria-label="មុខវិជ្ជាថ្មី" style="max-width:260px">
+            <button class="btn" id="addSubjectBtn" type="submit"><span class="icon" data-icon="plus"></span>បន្ថែម</button>
+          </form>
+          <h3 class="settings-title">របៀបគណនា</h3>
+          <div class="row">
+            <div class="field"><label for="gDivisor">មធ្យមភាគ = ពិន្ទុសរុប ÷</label><input type="number" inputmode="decimal" class="input" id="gDivisor" min="0.1" step="0.1"></div>
+            <div class="field"><label for="gMaxAvg">មធ្យមភាគអតិបរមា</label><input type="number" inputmode="decimal" class="input" id="gMaxAvg" min="1" step="1"></div>
           </div>
           <div class="hint" id="gradeLegend"></div>
-        </div>
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="award" style="color:var(--primary)"></span><div><h2>ការប្រឡង</h2></div></div>
-          <div class="toolbar">
-            <select class="input" id="tType" style="max-width:220px">
-              <option value="pretest">តេស្តមុន (Pre-test)</option>
-              <option value="monthly">ប្រឡងប្រចាំខែ (Monthly)</option>
-              <option value="semester">ប្រឡងឆមាស (Semester)</option>
-              <option value="other">ផ្សេងៗ (Other)</option>
-            </select>
-            <select class="input" id="tMonth" style="max-width:150px"><option value="0">មករា</option><option value="1">កុម្ភៈ</option><option value="2">មីនា</option><option value="3">មេសា</option><option value="4">ឧសភា</option><option value="5">មិថុនា</option><option value="6">កក្កដា</option><option value="7">សីហា</option><option value="8">កញ្ញា</option><option value="9">តុលា</option><option value="10">វិច្ឆិកា</option><option value="11">ធ្នូ</option></select>
-            <select class="input" id="tSemester" style="max-width:150px"><option value="1">ឆមាសទី១</option><option value="2">ឆមាសទី២</option></select>
-            <input class="input" id="tCustom" placeholder="ឈ្មោះការប្រឡង (ឧ. ពាក់កណ្ដាលឆមាស)" style="max-width:260px">
-            <input type="date" class="input" id="tDate" style="max-width:165px">
-            <button class="btn primary" id="addTestBtn"><span class="icon" data-icon="plus"></span>បន្ថែម</button>
-          </div>
-          <div class="table-wrap">
-            <table data-stack><thead><tr><th>ការប្រឡង</th><th>កាលបរិច្ឆេទ</th><th>បានបញ្ចូល</th><th></th></tr></thead><tbody id="testBody"></tbody></table>
-          </div>
-          <div id="testEmpty" class="empty" hidden><span class="icon" data-icon="award"></span><div>មិនទាន់មានការប្រឡងនៅឡើយទេ។</div></div>
-        </div>
-        <div class="card" id="scoreCard">
-          <div class="card-h"><span class="icon" data-icon="edit" style="color:var(--primary)"></span><div><h2>បញ្ចូលពិន្ទុ</h2></div></div>
-          <div class="toolbar">
-            <select class="input" id="testSelect" style="max-width:400px"></select>
-            <button class="btn" id="importScoresBtn"><span class="icon" data-icon="upload"></span>នាំចូលពិន្ទុពី Excel</button>
-            <button class="btn" id="scoreTemplateBtn"><span class="icon" data-icon="download"></span>ទាញយកគំរូ Excel</button>
-            <input type="file" id="scoreFile" accept=".xlsx,.xls,.csv" hidden>
-          </div>
-          <div class="hint" style="margin-bottom:12px">ជួរឈរចាំបាច់៖ «លេខសម្គាល់» ឬ «ឈ្មោះ» រួមជាមួយឈ្មោះមុខវិជ្ជាដូចក្នុងប្រព័ន្ធ។ ទាញយកគំរូ Excel ដើម្បីងាយស្រួល។</div>
-          <div class="table-wrap">
-            <table data-stack id="scoreTable"><thead id="scoreHead"></thead><tbody id="scoreBody"></tbody></table>
-          </div>
-          <div id="scoreEmpty" class="empty" hidden><span class="icon" data-icon="award"></span><div></div></div>
-        </div>
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="chart" style="color:var(--primary)"></span><div><h2 id="rankTitle">ចំណាត់ថ្នាក់</h2></div></div>
-          <div class="toolbar">
-            <button class="btn primary" id="exportRankBtn"><span class="icon" data-icon="download"></span>នាំចេញចំណាត់ថ្នាក់ (Excel)</button>
-            <button class="btn" id="exportRankHtmlBtn"><span class="icon" data-icon="print"></span>បង្ហាញ / បោះពុម្ពតារាង</button>
-            <button class="btn" id="honorBtn"><span class="icon" data-icon="award"></span>នាំចេញតារាងកិត្តិយស (Top 5)</button>
-          </div>
-          <div class="hint" id="rankSummary" style="margin-bottom:10px"></div>
-          <div class="table-wrap">
-            <table data-stack><thead><tr><th>ចំណាត់ថ្នាក់</th><th>សិស្ស</th><th>ពិន្ទុសរុប</th><th>មធ្យមភាគ</th><th>និទ្ទេស</th></tr></thead><tbody id="rankBody"></tbody></table>
-          </div>
-          <div id="rankEmpty" class="empty" hidden><span class="icon" data-icon="chart"></span><div>មិនទាន់មានពិន្ទុត្រូវបានកត់ត្រានៅឡើយទេ។</div></div>
-        </div>
+        </details>
       </section>
 
       <!-- NOTES -->
       <section class="tab" id="tab-notes">
-        <div class="card teaching-materials-card">
-          <div class="card-h">
-            <span class="icon" data-icon="note" style="color:var(--primary)"></span>
-            <div><h2>សម្ភារៈ និងកិច្ចការបង្រៀន</h2><p class="sub" style="margin-top:0">ផែនការមេរៀន កាលវិភាគ សម្ភារៈ និងកិច្ចការបង្រៀន</p></div>
-          </div>
-          <div class="toolbar teaching-desk-toolbar" aria-label="Teaching Desk sections">
-            <button class="btn td-view active" type="button" data-td-view="today"><span class="icon" data-icon="dashboard"></span><span>ថ្ងៃនេះ</span></button>
-            <button class="btn td-view" type="button" data-td-view="calendar"><span class="icon" data-icon="calendar"></span><span>ប្រតិទិន</span></button>
-            <button class="btn td-view" type="button" data-td-view="classes"><span class="icon" data-icon="users"></span><span>ថ្នាក់រៀន</span></button>
-            <button class="btn td-view" type="button" data-td-view="library"><span class="icon" data-icon="file"></span><span>សម្ភារៈបង្រៀន</span></button>
-            <button class="btn td-view" type="button" data-td-view="todo"><span class="icon" data-icon="check"></span><span>កិច្ចការដែលត្រូវធ្វើ</span></button>
-          </div>
-          <iframe id="teachingDeskFrame" title="Teaching Desk" src="teaching_desk.html"></iframe>
+        <div class="teaching-desk-toolbar" role="group" aria-label="ផ្នែកនៃការបង្រៀន">
+          <button class="td-view active" type="button" data-td-view="today" aria-pressed="true"><span class="icon" data-icon="dashboard"></span><span>ថ្ងៃនេះ</span></button>
+          <button class="td-view" type="button" data-td-view="calendar" aria-pressed="false"><span class="icon" data-icon="calendar"></span><span>ប្រតិទិន</span></button>
+          <button class="td-view" type="button" data-td-view="classes" aria-pressed="false"><span class="icon" data-icon="users"></span><span>ថ្នាក់រៀន</span></button>
+          <button class="td-view" type="button" data-td-view="library" aria-pressed="false"><span class="icon" data-icon="file"></span><span class="td-long">សម្ភារៈបង្រៀន</span><span class="td-short">សម្ភារៈ</span></button>
+          <button class="td-view" type="button" data-td-view="todo" aria-pressed="false"><span class="icon" data-icon="check"></span><span class="td-long">កិច្ចការដែលត្រូវធ្វើ</span><span class="td-short">កិច្ចការ</span></button>
         </div>
+        <iframe id="teachingDeskFrame" title="សម្ភារៈ និងកិច្ចការបង្រៀន" src="teaching_desk.html"></iframe>
       </section>
 
       <!-- LETTERS -->
       <section class="tab" id="tab-letters">
         <div class="card">
-          <div class="card-h"><span class="icon" data-icon="mail" style="color:var(--primary)"></span><div><h2>ការកំណត់លិខិតអញ្ជើញ</h2></div></div>
-          <div class="row">
-            <div class="field"><label>ចំនួនម៉ោងអវត្តមានអប្បបរមាក្នុងខែដែលបានជ្រើស</label><input type="number" class="input" id="letterThreshold" min="1" value="14"></div>
-            <div class="field"><label>ប្រភេទដែលរាប់បញ្ចូល</label>
+          <div class="card-h letters-head">
+            <span class="icon" data-icon="mail" style="color:var(--primary)"></span>
+            <div><h2>សិស្សដែលត្រូវអញ្ជើញ</h2><p class="sub" id="letterCount" role="status"></p></div>
+            <button class="btn primary card-link" id="letterAllBtn" type="button"><span class="icon" data-icon="print"></span>បោះពុម្ពលិខិតទាំងអស់</button>
+          </div>
+          <div class="letters-filter">
+            <div class="field"><label for="letterMonth">ខែ</label>
+              <div class="date-nav">
+                <button class="btn icon-only" id="letterPrevMonth" type="button" aria-label="ខែមុន">‹</button>
+                <input type="month" class="input" id="letterMonth">
+                <button class="btn icon-only" id="letterNextMonth" type="button" aria-label="ខែបន្ទាប់">›</button>
+              </div>
+            </div>
+            <div class="field"><label for="letterThreshold">អវត្តមានចាប់ពី (ម៉ោង)</label><input type="number" inputmode="numeric" class="input" id="letterThreshold" min="1" value="14"></div>
+            <div class="field"><label for="letterScope">រាប់បញ្ចូល</label>
               <select class="input" id="letterScope">
-                <option value="A">អវត្តមាន (A) ប៉ុណ្ណោះ</option>
-                <option value="AL">អវត្តមាន (A) + យឺត (L)</option>
+                <option value="A">អវត្តមានប៉ុណ្ណោះ</option>
+                <option value="AE">អវត្តមាន និងសុំច្បាប់</option>
+                <option value="AL">អវត្តមាន និងយឺត</option>
+                <option value="ALE">អវត្តមាន យឺត និងសុំច្បាប់</option>
               </select>
             </div>
           </div>
-          <div class="row">
-            <div class="field"><label>កាលបរិច្ឆេទជួប</label><input type="date" class="input" id="letterMeetDate"></div>
-            <div class="field"><label>ម៉ោងជួប</label><input type="time" class="input" id="letterMeetTime" value="09:00"></div>
-          </div>
-          <div class="field" style="margin-bottom:14px"><label>ទីតាំងជួប (វាយបញ្ចូល ឬជ្រើសរើសខាងក្រោម)</label>
-            <input class="input" id="letterMeetPlace">
-            <div id="placeChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-          </div>
-          <div class="row">
-            <div class="field"><label>ឈ្មោះនាយក</label><input class="input" id="letterPrincipal"></div>
-            <div class="field"><label>ឈ្មោះសាលា (ក្នុងលិខិត)</label><input class="input" id="letterSchool"></div>
-          </div>
-          <div class="row">
-            <div class="field"><label>មន្ទីរអប់រំ (ក្បាលលិខិត)</label><input class="input" id="letterOffice"></div>
-            <div class="field"><label>ធ្វើនៅ (ទីកន្លែងចុះហត្ថលេខា)</label><input class="input" id="letterSignPlace"></div>
-          </div>
-          <div class="row">
-            <div class="field"><label>កាលបរិច្ឆេទលិខិត (ទទេ = ថ្ងៃនេះ)</label><input type="date" class="input" id="letterIssueDate"></div>
-            <div class="field"></div>
-          </div>
-          <button class="btn primary" id="letterSaveBtn"><span class="icon" data-icon="save"></span>រក្សាទុកការកំណត់</button>
-        </div>
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="alert" style="color:var(--danger)"></span><div><h2>សិស្សដែលត្រូវអញ្ជើញ</h2></div></div>
-          <div class="letters-month-filter">
-            <label for="letterMonth">ខែ/ឆ្នាំសម្រាប់របាយការណ៍វត្តមាន</label>
-            <input type="month" class="input" id="letterMonth">
-            <button class="btn primary" id="exportMonthlyReportBtn"><span class="icon" data-icon="print"></span>នាំចេញរបាយការណ៍សិស្សទាំងអស់ / PDF</button>
-          </div>
           <div class="table-wrap">
-            <table data-stack><thead><tr><th>សិស្ស</th><th>លេខសម្គាល់</th><th>អាណាព្យាបាល</th><th>អវត្តមាន</th><th>ចំនួនថ្ងៃ</th><th>សកម្មភាព</th></tr></thead><tbody id="letterCandidates"></tbody></table>
+            <table data-stack><thead><tr><th>សិស្ស</th><th>អាណាព្យាបាល</th><th>ទូរស័ព្ទ</th><th>អវត្តមាន</th><th>ចំនួនថ្ងៃ</th><th></th></tr></thead><tbody id="letterCandidates"></tbody></table>
           </div>
-          <div id="letterEmpty" class="empty" hidden><span class="icon" data-icon="check"></span><div>គ្មានសិស្សណាម្នាក់អវត្តមានលើសកម្រិតសម្រាប់ខែដែលបានជ្រើសរើសទេ។</div></div>
+          <div id="letterEmpty" class="empty" hidden><span class="icon" data-icon="check"></span><div>គ្មានសិស្សអវត្តមានដល់កម្រិតនេះក្នុងខែដែលបានជ្រើសរើសទេ។</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><span class="icon" data-icon="calendar" style="color:var(--primary)"></span><div><h2>ការណាត់ជួប</h2><p class="sub">បង្ហាញក្នុងលិខិត · រក្សាទុកដោយស្វ័យប្រវត្តិ</p></div></div>
+          <div class="alert warn letters-warn" id="letterDateWarn" role="status" hidden><span class="icon" data-icon="alert"></span><span>កាលបរិច្ឆេទជួបបានកន្លងផុតហើយ។ សូមជ្រើសរើសថ្ងៃថ្មី មុនពេលបោះពុម្ពលិខិត។</span></div>
+          <div class="row">
+            <div class="field"><label for="letterMeetDate">កាលបរិច្ឆេទជួប</label><input type="date" class="input" id="letterMeetDate"></div>
+            <div class="field"><label for="letterMeetTime">ម៉ោងជួប</label><input type="time" class="input" id="letterMeetTime" value="09:00"></div>
+          </div>
+          <div class="field" style="margin-bottom:0"><label for="letterMeetPlace">ទីតាំងជួប</label>
+            <input class="input" id="letterMeetPlace">
+            <div id="placeChips" class="place-chips" role="group" aria-label="ទីតាំងដែលប្រើញឹកញាប់"></div>
+          </div>
+        </div>
+
+        <details class="card dash-settings">
+          <summary><span class="icon" data-icon="settings"></span><h2>ក្បាលលិខិត និងហត្ថលេខា</h2><span class="dash-chevron" aria-hidden="true">›</span></summary>
+          <div class="row">
+            <div class="field"><label for="letterOffice">មន្ទីរអប់រំ</label><input class="input" id="letterOffice"></div>
+            <div class="field"><label for="letterSchool">ឈ្មោះសាលា</label><input class="input" id="letterSchool"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="letterPrincipal">ឈ្មោះនាយក</label><input class="input" id="letterPrincipal"></div>
+            <div class="field"><label for="letterSignPlace">ធ្វើនៅ (កន្លែងចុះហត្ថលេខា)</label><input class="input" id="letterSignPlace"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="letterIssueDate">កាលបរិច្ឆេទលិខិត (ទុកទទេ = ថ្ងៃនេះ)</label><input type="date" class="input" id="letterIssueDate"></div>
+          </div>
+        </details>
+
+        <div class="card letters-report">
+          <div><h2>របាយការណ៍សិស្សប្រចាំខែ</h2><p class="sub">ពិន្ទុ និងវត្តមានរបស់សិស្សទាំងអស់ សម្រាប់<span id="letterReportMonth"></span> · មួយសន្លឹកក្នុងម្នាក់</p></div>
+          <button class="btn" id="exportMonthlyReportBtn" type="button"><span class="icon" data-icon="print"></span>បង្កើតរបាយការណ៍ / PDF</button>
         </div>
       </section>
 
       <!-- BACKUP -->
       <section class="tab" id="tab-backup">
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="database" style="color:var(--primary)"></span><div><h2>ទិន្នន័យ Cloud</h2></div></div>
-          <div class="hint">ទិន្នន័យរបស់អ្នកត្រូវបានរក្សាទុកដោយស្វ័យប្រវត្តិទៅកាន់ Supabase Cloud។ អ្នកអាចនាំចេញវាជាឯកសារ JSON ដើម្បីរក្សាទុកបន្ថែម។</div>
-          <div class="hint" id="backupStatusText" style="margin-top:12px"></div>
-          <div class="toolbar" style="margin-top:14px">
-            <button class="btn primary" id="exportJsonBtn"><span class="icon" data-icon="download"></span>ទាញយកឯកសារបម្រុងទុក (.json)</button>
-            <button class="btn" id="importJsonBtn"><span class="icon" data-icon="upload"></span>ស្តារពីឯកសារ (.json)</button>
-            <input type="file" id="jsonFile" accept=".json" hidden>
+        <div class="card bk-main">
+          <div class="bk-top">
+            <div><h2>បម្រុងទុក<span class="bk-class"></span></h2><p class="hint">ទិន្នន័យរក្សាទុកក្នុង Cloud ដោយស្វ័យប្រវត្តិរួចហើយ។ ឯកសារបម្រុងទុកជាច្បាប់ចម្លងបន្ថែមសម្រាប់ទុកក្នុងកុំព្យូទ័រ ឬទូរស័ព្ទរបស់អ្នក។</p></div>
+            <button class="btn primary" id="exportJsonBtn" type="button"><span class="icon" data-icon="download"></span>ទាញយកឯកសារបម្រុងទុក</button>
           </div>
+          <p class="bk-last" id="backupLast"></p>
+          <dl class="bk-stats" id="backupStats"></dl>
+          <p class="hint">ឯកសារនេះមានតែទិន្នន័យថ្នាក់ដែលកំពុងបើកប៉ុណ្ណោះ។ វាមិនរួមបញ្ចូលផ្ទាំង «សម្ភារៈ និងកិច្ចការបង្រៀន» ទេ។ ក្នុងឯកសារមានព័ត៌មានផ្ទាល់ខ្លួនរបស់សិស្ស សូមរក្សាទុកដោយសុវត្ថិភាព។</p>
         </div>
-        <div class="card">
-          <div class="card-h"><span class="icon" data-icon="alert" style="color:var(--danger)"></span><div><h2 style="color:var(--danger)">តំបន់គ្រោះថ្នាក់</h2></div></div>
-          <button class="btn danger" id="wipeBtn"><span class="icon" data-icon="trash"></span>លុបទិន្នន័យទាំងអស់ (Cloud)</button>
+        <div class="card bk-row">
+          <div><h2>ស្តារពីឯកសារ</h2><p class="hint">ជ្រើសរើសឯកសារ .json ដែលបានទាញយកពីមុន។ អ្នកនឹងឃើញការប្រៀបធៀបជាមុន មុនពេលជំនួសទិន្នន័យ។</p></div>
+          <button class="btn" id="importJsonBtn" type="button"><span class="icon" data-icon="upload"></span>ជ្រើសរើសឯកសារ</button>
+          <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+        </div>
+        <div class="card bk-row">
+          <div><h2 class="bk-danger">លុបទិន្នន័យថ្នាក់<span class="bk-class"></span></h2><p class="hint">លុបសិស្ស វត្តមាន ពិន្ទុ និងកំណត់ចំណាំទាំងអស់របស់ថ្នាក់នេះ។ ថ្នាក់ផ្សេងទៀតមិនប៉ះពាល់ទេ។</p></div>
+          <button class="btn danger" id="wipeBtn" type="button"><span class="icon" data-icon="trash"></span>លុបទិន្នន័យ</button>
         </div>
       </section>
 
@@ -382,33 +473,43 @@
 
 <!-- MODALS -->
 <div class="overlay" id="overlay">
-  <div class="modal">
-    <div class="modal-head"><h3 id="modalTitle">បន្ថែមសិស្ស</h3><button class="btn icon-only sm" id="modalClose"><span class="icon" data-icon="x"></span></button></div>
+  <form class="modal" id="studentForm" role="dialog" aria-modal="true" aria-labelledby="modalTitle" autocomplete="off" novalidate>
+    <div class="modal-head"><h3 id="modalTitle">បន្ថែមសិស្ស</h3><button class="btn icon-only sm" type="button" id="modalClose" aria-label="បិទ"><span class="icon" data-icon="x"></span></button></div>
     <div class="modal-body">
       <div class="row">
-        <div class="field"><label>លេខសម្គាល់</label><input class="input" id="fNo" placeholder="ឧ. 2024-001"></div>
-        <div class="field"><label>ឈ្មោះពេញ *</label><input class="input" id="fName" placeholder="ឈ្មោះសិស្ស"></div>
+        <div class="field"><label for="fNo">លេខសម្គាល់</label><input class="input" id="fNo" placeholder="ឧ. 2024-001" aria-describedby="fNoError"><p class="field-error" id="fNoError" role="alert"></p></div>
+        <div class="field"><label for="fName">ឈ្មោះពេញ *</label><input class="input" id="fName" placeholder="ឈ្មោះសិស្ស" aria-describedby="fNameError"><p class="field-error" id="fNameError" role="alert"></p></div>
       </div>
       <div class="row">
-        <div class="field"><label>ភេទ</label><select class="input" id="fGender"><option value="">—</option><option value="ស្រី">ស្រី</option><option value="ប្រុស">ប្រុស</option><option value="ផ្សេងៗ">ផ្សេងៗ</option></select></div>
-        <div class="field"><label>ថ្ងៃខែឆ្នាំកំណើត</label><input type="date" class="input" id="fDob"></div>
+        <div class="field"><label for="fGender">ភេទ</label><select class="input" id="fGender"><option value="">—</option><option value="ស្រី">ស្រី</option><option value="ប្រុស">ប្រុស</option><option value="ផ្សេងៗ">ផ្សេងៗ</option></select></div>
+        <div class="field"><label for="fDob">ថ្ងៃខែឆ្នាំកំណើត</label><input type="date" class="input" id="fDob"><p class="hint" id="fDobHint" hidden></p></div>
       </div>
       <div class="row">
-        <div class="field"><label>អាណាព្យាបាល</label><input class="input" id="fGuardian"></div>
-        <div class="field"><label>ទូរស័ព្ទ</label><input class="input" id="fPhone"></div>
+        <div class="field"><label for="fGuardian">អាណាព្យាបាល</label><input class="input" id="fGuardian"></div>
+        <div class="field"><label for="fPhone">ទូរស័ព្ទ</label><input class="input" id="fPhone" type="tel" inputmode="tel" placeholder="ឧ. 012 345 678"></div>
       </div>
-      <div class="field"><label>អាសយដ្ឋាន</label><input class="input" id="fAddress"></div>
-      <div class="field"><label>កំណត់ចំណាំ</label><textarea class="input" id="fNotes" rows="2"></textarea></div>
+      <div class="field"><label for="fAddress">អាសយដ្ឋាន</label><input class="input" id="fAddress"></div>
+      <div class="field"><label for="fNotes">កំណត់ចំណាំ</label><textarea class="input" id="fNotes" rows="2"></textarea></div>
     </div>
     <div class="modal-foot">
-      <button class="btn" id="modalCancel">បោះបង់</button>
-      <button class="btn primary" id="modalSave"><span class="icon" data-icon="save"></span>រក្សាទុក</button>
+      <button class="btn danger" type="button" id="modalDelete"><span class="icon" data-icon="trash"></span>លុបសិស្ស</button>
+      <button class="btn" type="button" id="modalCancel">បោះបង់</button>
+      <button class="btn" type="button" id="modalSaveNext">រក្សាទុក ហើយបន្ថែមទៀត</button>
+      <button class="btn primary" type="submit" id="modalSave"><span class="icon" data-icon="save"></span>រក្សាទុក</button>
     </div>
-  </div>
+  </form>
+</div>
+
+<div class="overlay" id="backupOverlay">
+  <form class="modal" id="backupForm" role="dialog" aria-modal="true" aria-labelledby="backupDialogTitle" autocomplete="off">
+    <div class="modal-head"><h3 id="backupDialogTitle"></h3><button class="btn icon-only sm" type="button" data-bk-close aria-label="បិទ"><span class="icon" data-icon="x"></span></button></div>
+    <div class="modal-body" id="backupDialogBody"></div>
+    <div class="modal-foot"><button class="btn" type="button" data-bk-close>បោះបង់</button><button class="btn" type="submit" id="backupDialogOk"></button></div>
+  </form>
 </div>
 
 <div class="overlay" id="classOverlay">
-  <form class="modal" id="createClassForm">
+  <form class="modal" id="createClassForm" role="dialog" aria-modal="true" aria-label="បង្កើតថ្នាក់ថ្មី">
     <div class="modal-head">
       <h3>បង្កើតថ្នាក់ថ្មី</h3>
       <button class="btn icon-only sm" type="button" id="classModalClose" aria-label="បិទ"><span class="icon" data-icon="x"></span></button>
@@ -428,10 +529,11 @@
 </div>
 
 <div class="overlay" id="letterOverlay">
-  <div class="modal wide">
-    <div class="modal-head"><h3>លិខិតអញ្ជើញមាតាបិតា</h3><button class="btn icon-only sm" id="letterClose"><span class="icon" data-icon="x"></span></button></div>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-label="លិខិតអញ្ជើញមាតាបិតា">
+    <div class="modal-head"><h3 id="letterModalTitle">លិខិតអញ្ជើញមាតាបិតា</h3><button class="btn icon-only sm" id="letterClose" aria-label="បិទ"><span class="icon" data-icon="x"></span></button></div>
     <div class="modal-body" id="letterBody"></div>
     <div class="modal-foot">
+      <span class="hint letters-edit-hint">ចុចលើអក្សរក្នុងលិខិតដើម្បីកែមុនបោះពុម្ព</span>
       <button class="btn" id="letterCancel">បិទ</button>
       <button class="btn primary" id="letterPrintBtn"><span class="icon" data-icon="print"></span>បោះពុម្ព / រក្សាទុក PDF</button>
     </div>
@@ -458,8 +560,9 @@
   <div class="honor-stage" id="honorStage"><div class="honor-scale" id="honorScale"><div class="hr-page" id="honorPage"></div></div></div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
+<script src="holidays.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

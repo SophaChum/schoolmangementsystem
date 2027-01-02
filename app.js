@@ -11,12 +11,15 @@ let supabaseClient = null;
 function loadSupabaseLibrary(){
   if(window.supabase?.createClient) return Promise.resolve(window.supabase);
   const sources = [
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-    'https://unpkg.com/@supabase/supabase-js@2'
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js',
+    'https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js'
   ];
   return sources.reduce((attempt, src) => attempt.catch(() => new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = src;
+    // The browser refuses the file if it is not exactly this version. Update both together.
+    script.integrity = 'sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p';
+    script.crossOrigin = 'anonymous';
     script.async = true;
     script.onload = () => window.supabase?.createClient
       ? resolve(window.supabase)
@@ -29,7 +32,6 @@ let currentUser = null;
 let currentRole = null;
 let currentClassId = null;
 let DB = null;
-let saveTimeout = null;
 let publicRankingData = null;
 let publicRankingClasses = [];
 let publicRankingClassName = '';
@@ -84,6 +86,7 @@ const $$ = (s, r) => Array.from((r||document).querySelectorAll(s));
 function uid(){ return Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-4); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function todayStr(){ const d=new Date(); const off=d.getTimezoneOffset(); return new Date(d.getTime()-off*60000).toISOString().slice(0,10); }
+function localDateStr(d){ return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,10); }
 function tomorrowStr(){ const d=new Date(); d.setDate(d.getDate()+1); const off=d.getTimezoneOffset(); return new Date(d.getTime()-off*60000).toISOString().slice(0,10); }
 
 function fmtDate(s){
@@ -136,7 +139,7 @@ function getPeriodsForDate(dateStr, meta){
   const dow = d.getDay();
   const sched = getSchedule(meta || DB.meta);
 
-  if(dow === 0) return [];
+  if(dow === 0 || holidayName(dateStr)) return [];
   if(dow === 6 && !sched.saturday) return [];
 
   const am = [
@@ -159,7 +162,7 @@ function describeDay(dateStr){
   const d = new Date(dateStr + 'T00:00:00');
   if(isNaN(d)) return '';
   const dayName = 'ថ្ងៃ' + KHMER_DAY_NAMES[d.getDay()];
-  if(!periods.length) return { html: '<span class="icon sm" data-icon="info" style="color:var(--danger)"></span> <b>' + dayName + '</b> — គ្មានថ្នាក់', off: true };
+  if(!periods.length) return { html: '<span class="icon sm" data-icon="info" style="color:var(--danger)"></span> <b>' + dayName + '</b> — ' + (holidayName(dateStr) ? 'ថ្ងៃឈប់សម្រាក៖ ' + esc(holidayName(dateStr)) : 'គ្មានថ្នាក់'), off: true };
   const hasPM = periods.some(p => p.session === 'pm');
   const desc = hasPM ? '៧ ម៉ោង (7:00–11:00, 14:00–17:00)' : '៤ ម៉ោង (7:00–11:00)';
   return { html: '<span class="icon sm" data-icon="clock" style="color:var(--primary)"></span> <b>' + dayName + '</b> — ' + desc, off: false };
@@ -203,9 +206,12 @@ function normalize(raw){
   ['students','subjects','assessments','notes','tests'].forEach(k => { if(!Array.isArray(d[k])) d[k] = []; });
   ['scores','attendance','testScores'].forEach(k => { if(!d[k] || typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {}; });
   d.students = d.students.filter(s => s && typeof s === 'object').map(s => Object.assign({ id: uid() }, s));
+  // IDs are written into HTML attributes, so never accept anything but plain characters
+  const safeId = x => { x.id = String(x.id).replace(/[^\w-]/g, '_'); return x; };
   d.notes = d.notes.filter(n => n && typeof n === 'object').map(n => Object.assign({ id: uid() }, n));
   d.assessments = d.assessments.filter(a => a && typeof a === 'object').map(a => Object.assign({ id: uid() }, a));
   d.tests = d.tests.filter(t => t && typeof t === 'object').map(t => Object.assign({ id: uid() }, t));
+  [d.students, d.tests, d.notes, d.assessments].forEach(list => list.forEach(safeId));
   // One-time conversion of the old "assessment per subject" data into tests (nothing is deleted)
   if(!d.meta.testsMigrated){
     const byKey = {};
@@ -233,12 +239,17 @@ function normalize(raw){
 // Sync status UI
 function setSyncStatus(state){
   const el = $('#syncStatus');
+  el.title = '';
   if(state === 'saving'){
     el.className = 'saving';
     el.innerHTML = '<span class="icon sm" data-icon="clock"></span> កំពុងរក្សាទុក...';
+  } else if(state === 'loading'){
+    el.className = 'saving';
+    el.innerHTML = '<span class="icon sm" data-icon="clock"></span> កំពុងទាញយក...';
   } else if(state === 'error'){
     el.className = 'error';
-    el.innerHTML = '<span class="icon sm" data-icon="alert"></span> បរាជ័យក្នុងការរក្សាទុក';
+    el.innerHTML = '<span class="icon sm" data-icon="alert"></span> រក្សាទុកមិនបាន';
+    el.title = 'ចុចដើម្បីព្យាយាមម្ដងទៀត';
   } else {
     el.className = 'saved';
     el.innerHTML = '<span class="icon sm" data-icon="cloud"></span> បានរក្សាទុក';
@@ -247,28 +258,131 @@ function setSyncStatus(state){
 }
 
 // Cloud Sync
+// Every queued save remembers the class it belongs to, so switching classes can never
+// write one class's data over another. Failed saves stay queued and are retried.
+let pendingSave = null;      // { classId, db, sync }
+let SYNC = { base: null, version: null };   // the class as last seen in the cloud, and its updated_at
+let saveInFlight = null;     // promise while a request is running
+let saveTimer = null;
+let saveFailures = 0;
+
 function syncToCloud(){
   if(!supabaseClient || !currentUser || !currentClassId) return;
+  pendingSave = { classId: currentClassId, db: DB, sync: SYNC };
   setSyncStatus('saving');
-  
-  clearTimeout(saveTimeout);
-  saveTimeout = setTimeout(async () => {
-    const { error } = await supabaseClient
-      .from('classes')
-      .update({ 
-        data: DB, 
-        updated_at: new Date().toISOString() 
-      })
-      .eq('id', currentClassId);
-      
-    if(error){
-      console.error(error);
-      setSyncStatus('error');
-      toast('មិនអាចរក្សាទុកទៅ Cloud បានទេ', true);
-    } else {
-      setSyncStatus('saved');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 1000);
+}
+function hasUnsavedChanges(){ return !!(pendingSave || saveInFlight); }
+
+// Send anything that is still queued. Resolves to true when everything is stored.
+async function flushSave(){
+  clearTimeout(saveTimer);
+  while(saveInFlight) await saveInFlight;
+  if(!pendingSave) return true;
+  clearTimeout(saveTimer);
+  const job = pendingSave;
+  pendingSave = null;
+  saveInFlight = writeClass(job);
+  const error = await saveInFlight;
+  saveInFlight = null;
+
+  if(error){
+    console.error(error);
+    if(!pendingSave) pendingSave = job;
+    saveFailures++;
+    setSyncStatus('error');
+    if(saveFailures === 1) toast('មិនអាចរក្សាទុកទៅ Cloud បានទេ។ ប្រព័ន្ធនឹងព្យាយាមម្ដងទៀតដោយស្វ័យប្រវត្តិ។', true);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, Math.min(60000, 5000 * Math.pow(2, saveFailures - 1)));
+    return false;
+  }
+  if(saveFailures) toast('បានរក្សាទុកទៅ Cloud វិញហើយ');
+  saveFailures = 0;
+  if(!pendingSave) setSyncStatus('saved');
+  return !pendingSave;
+}
+// Save only if nobody else saved since we last looked. If someone did, combine both sets of
+// changes and try again, so two people can work on the same class.
+async function writeClass(job){
+  const sync = job.sync;
+  try {
+    for(let attempt = 0; attempt < 4; attempt++){
+      const sent = cloneJson(job.db);
+      let query = supabaseClient.from('classes')
+        .update({ data: sent, updated_at: new Date().toISOString() })
+        .eq('id', job.classId);
+      query = sync.version == null ? query.is('updated_at', null) : query.eq('updated_at', sync.version);
+      const { data, error } = await query.select('updated_at');
+      if(error) return error;
+      if(data && data.length){ sync.version = data[0].updated_at; sync.base = sent; return null; }
+
+      const latest = await supabaseClient.from('classes').select('data, updated_at').eq('id', job.classId).maybeSingle();
+      if(latest.error) return latest.error;
+      if(!latest.data || latest.data.updated_at === sync.version) return new Error('This account is not allowed to save this class.');
+      const theirs = normalize(latest.data.data);
+      const onScreen = currentClassId === job.classId;
+      const merged = merge3(sync.base, onScreen ? DB : job.db, theirs);
+      sync.base = cloneJson(theirs); sync.version = latest.data.updated_at;
+      job.db = merged;
+      if(pendingSave && pendingSave.classId === job.classId) pendingSave.db = merged;
+      if(onScreen){ DB = merged; renderAfterMerge(); }
     }
-  }, 1000);
+    return new Error('The class is being changed by someone else.');
+  } catch(e){ return e; }
+}
+function cloneJson(x){ return JSON.parse(JSON.stringify(x)); }
+function isPlain(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
+function sameData(a, b){
+  if(a === b) return true;
+  if(Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameData(x, b[i]));
+  if(!isPlain(a) || !isPlain(b)) return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && sameData(a[k], b[k]));
+}
+// Three-way merge: whoever changed a value since "base" wins; if both did, this device wins.
+function merge3(base, mine, theirs){
+  if(sameData(mine, theirs) || sameData(theirs, base)) return mine;
+  if(sameData(mine, base)) return theirs;
+  if(isPlain(mine) && isPlain(theirs)){
+    const b = isPlain(base) ? base : {}, out = {};
+    new Set(Object.keys(theirs).concat(Object.keys(mine))).forEach(k => {
+      if(k === '__proto__') return;
+      const v = merge3(b[k], mine[k], theirs[k]);
+      if(v !== undefined) out[k] = v;
+    });
+    return out;
+  }
+  if(Array.isArray(mine) && Array.isArray(theirs)){
+    const b = Array.isArray(base) ? base : [];
+    if([b, mine, theirs].every(l => l.every(x => isPlain(x) && x.id != null))){
+      const byId = l => new Map(l.map(x => [String(x.id), x]));
+      const mb = byId(b), mm = byId(mine), mt = byId(theirs);
+      return [...new Set([...mt.keys(), ...mm.keys()])]
+        .map(id => merge3(mb.get(id), mm.get(id), mt.get(id))).filter(x => x !== undefined);
+    }
+    if([b, mine, theirs].every(l => l.every(x => typeof x === 'string')))
+      return theirs.filter(x => mine.includes(x) || !b.includes(x)).concat(mine.filter(x => !theirs.includes(x) && !b.includes(x)));
+  }
+  return mine;
+}
+// Show the other person's changes, but never redraw a field somebody is typing in
+function renderAfterMerge(){
+  toast('បានបញ្ចូលការកែប្រែពីអ្នកប្រើផ្សេង');
+  const el = document.activeElement;
+  if(el && $('.content').contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) el.addEventListener('blur', () => setTimeout(render), { once: true });
+  else render();
+}
+function setupSaveGuards(){
+  window.addEventListener('online', flushSave);
+  document.addEventListener('visibilitychange', () => { if(document.hidden) flushSave(); });
+  window.addEventListener('beforeunload', e => {
+    if(!hasUnsavedChanges()) return;
+    flushSave();
+    e.preventDefault();
+    e.returnValue = '';
+  });
+  $('#syncStatus').addEventListener('click', () => { if(pendingSave) { setSyncStatus('saving'); flushSave(); } });
 }
 
 function saveDB(){
@@ -352,29 +466,20 @@ function clearStudentDay(sid, dateStr){
     if(!Object.keys(DB.attendance[dateStr]).length) delete DB.attendance[dateStr];
   }
 }
-function setStudentDayRange(sid, dateStr, periods, status){
-  const periodSet = new Set(periods.map(p => String(p.no)));
-  DB.attendance[dateStr] = DB.attendance[dateStr] || {};
-  DB.attendance[dateStr][sid] = {};
-  const allPeriods = getPeriodsForDate(dateStr, DB.meta);
-  allPeriods.forEach(p => {
-    if(periodSet.has(String(p.no)) && status !== 'P'){
-      DB.attendance[dateStr][sid][p.no] = status;
-    }
-  });
-  if(!Object.keys(DB.attendance[dateStr][sid]).length) delete DB.attendance[dateStr][sid];
-  if(!Object.keys(DB.attendance[dateStr]).length) delete DB.attendance[dateStr];
+function setStudentDayRange(sid, dateStr, periods, status){   // only touches the given periods; the rest of the day is kept
+  periods.forEach(p => setStudentPeriod(sid, dateStr, p.no, status));
 }
 
+// scope lists the statuses that count: A absent, L late, E with permission
 function absenceHoursFor(sid, scope, month){
   let hours = 0;
   for(const date in DB.attendance){
-    if(month && date.slice(0, 7) !== month) continue;
+    if((month && date.slice(0, 7) !== month) || holidayName(date)) continue;
     const day = DB.attendance[date][sid];
     if(!day) continue;
     for(const p in day){
       const st = day[p];
-      if(st === 'A' || (scope === 'AL' && st === 'L')) hours++;
+      if(st && (scope || 'A').includes(st)) hours++;
     }
   }
   return hours;
@@ -382,16 +487,16 @@ function absenceHoursFor(sid, scope, month){
 function absenceDetailsFor(sid, scope, month){
   const details = [];
   for(const date in DB.attendance){
-    if(month && date.slice(0, 7) !== month) continue;
+    if((month && date.slice(0, 7) !== month) || holidayName(date)) continue;
     const day = DB.attendance[date][sid];
     if(!day) continue;
-    let hours = 0;
+    let hours = 0, excused = 0;
     const periods = [];
     for(const p in day){
       const st = day[p];
-      if(st === 'A' || (scope === 'AL' && st === 'L')){ hours++; periods.push(p); }
+      if(st && (scope || 'A').includes(st)){ hours++; periods.push(p); if(st === 'E') excused++; }
     }
-    if(hours > 0) details.push({ date, hours, periods: periods.sort((a,b)=>a-b) });
+    if(hours > 0) details.push({ date, hours, excused, periods: periods.sort((a,b)=>a-b) });
   }
   details.sort((a,b) => b.date.localeCompare(a.date));
   return details;
@@ -416,7 +521,7 @@ function letterGrade(pct){ return pct == null ? '—' : gradeFromAverage(pct / 1
 
 /* ===================== UI STATE & ROUTER ===================== */
 const UI = {
-  tab: 'dashboard', studentSearch: '', attDate: todayStr(),
+  tab: 'dashboard', studentSearch: '', studentSort: 'name', studentView: 'all', attSearch: '', attStatus: 'A', attView: 'all', scoreSearch: '', gradeView: 'scores', attDate: todayStr(),
   activeTest: '', noteFilter: 'all', editingStudentId: null, letterStudentId: null,
   letterMonth: todayStr().slice(0, 7)
 };
@@ -427,7 +532,7 @@ const TAB_META = {
   grades:     { title:'ពិន្ទុ',            sub:'មុខវិជ្ជា ការវាយតម្លៃ និងលទ្ធផល' },
   notes:      { title:'សម្ភារៈ និងកិច្ចការបង្រៀន', sub:'ផែនការមេរៀន កាលវិភាគ សម្ភារៈ និងកិច្ចការបង្រៀន' },
   letters:    { title:'អញ្ជើញមាតាបិតា',   sub:'លិខិតផ្លូវការសម្រាប់សិស្សដែលអវត្តមានច្រើនម៉ោង' },
-  backup:     { title:'បម្រុងទុក & ស្តារ',  sub:'នាំចេញ និងស្តារទិន្នន័យ' }
+  backup:     { title:'បម្រុងទុក & ស្តារ',  sub:'រក្សាទុកច្បាប់ចម្លង ឬស្តារទិន្នន័យថ្នាក់' }
 };
 
 function render(){
@@ -443,14 +548,26 @@ function go(tab){
     tab = 'dashboard';
   }
 
+  const tabChanged = UI.tab !== tab;
   UI.tab = tab;
   syncRoleBadgeVisibility();
-  $$('#nav .nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('#nav .nav-item').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); if(on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
   const m = TAB_META[tab] || TAB_META.dashboard;
   $('#pageTitle').textContent = m.title;
   $('#pageSub').textContent = m.sub;
   render();
+  if(tabChanged) window.scrollTo(0, 0);   // each tab opens at the top, not at the previous tab's position
+  centerActiveNavItem();
+}
+/* Mobile bottom bar: keep the active tab visible by scrolling only the bar, never the page. */
+function centerActiveNavItem(){
+  const nav = $('#nav'), item = $('#nav .nav-item.active');
+  if(!item || nav.scrollWidth <= nav.clientWidth) return;
+  const n = nav.getBoundingClientRect(), b = item.getBoundingClientRect();
+  const left = nav.scrollLeft + (b.left - n.left) - (nav.clientWidth - b.width) / 2;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  nav.scrollTo({ left, behavior: reduce ? 'auto' : 'smooth' });
 }
 
 /* ===================== RENDER FUNCTIONS ===================== */
@@ -495,7 +612,8 @@ function readTeachingDeskSnapshot(){
 
 function renderTeachingDeskSummary(){
   const td = readTeachingDeskSnapshot();
-  const todaySchedule = td.sched
+  const holiday = holidayName(todayStr());
+  const todaySchedule = (holiday ? [] : td.sched)
     .filter(s => Number(s.day) === new Date().getDay())
     .map(s => {
       const c = td.classes.find(item => item.id === s.classId);
@@ -503,14 +621,80 @@ function renderTeachingDeskSummary(){
     })
     .filter(Boolean)
     .sort((a,b) => String(a.start).localeCompare(String(b.start)));
-  const openTasks = td.todos.filter(t => !t.done).slice(0, 5);
+  const openTasks = td.todos.filter(t => !t.done && (t.text || '').trim()).slice(0, 5);
   const scheduleHtml = todaySchedule.length
     ? todaySchedule.map(s => '<div class="dash-td-row"><span class="dash-td-dot"></span><div><b>' + esc(s.name) + '</b><small>' + esc(s.start + '–' + s.end + (s.room ? ' · ' + s.room : '')) + '</small></div></div>').join('')
-    : '<div class="dash-td-empty">មិនមានកាលវិភាគសម្រាប់ថ្ងៃនេះទេ។</div>';
+    : '<div class="dash-td-empty">' + (holiday ? 'ថ្ងៃនេះឈប់សម្រាក៖ ' + esc(holiday) : 'មិនមានកាលវិភាគសម្រាប់ថ្ងៃនេះទេ។') + '</div>';
   const tasksHtml = openTasks.length
     ? openTasks.map(t => '<div class="dash-td-task"><span class="dash-td-check">✓</span><span>' + esc(t.text) + '</span></div>').join('')
     : '<div class="dash-td-empty">គ្មានកិច្ចការដែលត្រូវធ្វើទេ។</div>';
   $('#dashNotes').innerHTML = '<div class="dash-teaching-summary"><div class="dash-td-section"><h3>កាលវិភាគថ្ងៃនេះ</h3>' + scheduleHtml + '</div><div class="dash-td-section"><h3>កិច្ចការដែលត្រូវធ្វើ</h3>' + tasksHtml + '</div></div>';
+}
+
+// Absent hours on the last 7 school days
+function renderAbsenceTrend(){
+  const days = [], d = new Date(todayStr() + 'T00:00:00');
+  for(let i = 0; i < 21 && days.length < 7; i++, d.setDate(d.getDate() - 1)){
+    const date = localDateStr(d);
+    if(getPeriodsForDate(date, DB.meta).length) days.unshift({ date, hours: dayHoursStats(date).absent, day: d.getDay() });
+  }
+  const max = Math.max(1, ...days.map(x => x.hours));
+  const total = days.reduce((a, x) => a + x.hours, 0);
+  $('#dashTrendSub').textContent = total ? 'ម៉ោងអវត្តមានសរុប ' + total + ' ម៉ោង ក្នុង ៧ ថ្ងៃសិក្សាចុងក្រោយ' : 'គ្មានអវត្តមានក្នុង ៧ ថ្ងៃសិក្សាចុងក្រោយ';
+  $('#dashTrend').innerHTML = days.map(x =>
+    '<li title="' + esc(fmtDateLong(x.date)) + ' — ' + x.hours + ' ម៉ោង"><span class="trend-v">' + x.hours + '</span>' +
+    '<span class="trend-track"><span class="trend-bar" style="height:' + (x.hours / max * 100).toFixed(1) + '%"></span></span>' +
+    '<span class="trend-d">' + KHMER_DAY_NAMES[x.day] + '<small>' + Number(x.date.slice(8)) + '/' + Number(x.date.slice(5, 7)) + '</small></span></li>').join('');
+}
+function renderDashHero(){
+  const cls = String(DB.meta.className || '').trim();
+  $('#dashClass').textContent = [cls && !/^ថ្នាក់/.test(cls) ? 'ថ្នាក់ទី ' + cls : cls, DB.meta.schoolName].filter(Boolean).join(' · ') || 'សូមស្វាគមន៍';
+  $('#dashDate').textContent = fmtDateLong(todayStr());
+  if(!cls && !DB.meta.schoolName) $('#dashSettings').open = true;   // nothing set up yet
+}
+// Everyone marked absent, late or excused today, with the contact phone number
+function renderTodayAbsences(){
+  const today = todayStr(), marks = DB.attendance[today] || {}, el = $('#dashToday');
+  if(!getPeriodsForDate(today, DB.meta).length){ el.innerHTML = '<div class="dash-td-empty">' + (holidayName(today) ? 'ថ្ងៃនេះឈប់សម្រាក៖ ' + esc(holidayName(today)) : 'ថ្ងៃនេះគ្មានថ្នាក់។') + '</div>'; return; }
+  const rows = studentsSorted().map(s => {
+    const n = { A: 0, L: 0, E: 0 };
+    Object.values(marks[s.id] || {}).forEach(v => { if(v in n) n[v]++; });
+    return { s, n };
+  }).filter(x => x.n.A || x.n.L || x.n.E).sort((a, b) => b.n.A - a.n.A);
+  el.innerHTML = rows.length
+    ? rows.slice(0, 6).map(({ s, n }) => '<div class="attention-row"><div><b>' + esc(s.name) + '</b>' +
+        (s.phone ? '<a class="dash-phone" href="tel:' + esc(String(s.phone).replace(/[^\d+]/g, '')) + '">' + esc(s.phone) + '</a>' : '') + '</div><span>' +
+        [['A', 'a'], ['L', 'l'], ['E', 'e']].filter(([k]) => n[k]).map(([k, c]) => '<span class="badge ' + c + '">' + STATUS[k] + ' ' + n[k] + ' ម៉ោង</span>').join('') + '</span></div>').join('') +
+      (rows.length > 6 ? '<div class="hint">និងសិស្ស ' + (rows.length - 6) + ' នាក់ទៀត</div>' : '')
+    : '<div class="dash-td-empty">មិនមានការកត់ត្រាអវត្តមានថ្ងៃនេះទេ។</div>';
+}
+// Grade distribution of the most recent exam that has scores
+function latestScoredTest(){ return testsSorted().reverse().find(t => DB.students.some(s => testResult(t.id, s.id))) || null; }
+function renderLatestTest(){
+  const t = latestScoredTest();
+  if(!t){ $('#dashTestSub').textContent = ''; $('#dashTest').innerHTML = '<div class="dash-td-empty">មិនទាន់មានពិន្ទុត្រូវបានកត់ត្រានៅឡើយទេ។</div>'; return; }
+  const list = rankTest(t.id), mean = list.reduce((a, x) => a + x.r.avg, 0) / list.length;
+  $('#dashTestSub').textContent = t.name + ' · មធ្យមភាគថ្នាក់ ' + mean.toFixed(2) + '/' + fmtNum(gradingCfg().maxAvg);
+  const counts = ['A','B','C','D','E','F'].map(g => [g, list.filter(x => x.r.grade === g).length]);
+  const max = Math.max(...counts.map(c => c[1]));
+  $('#dashTest').innerHTML = '<ul class="grade-dist">' + counts.map(([g, n]) =>
+      '<li title="និទ្ទេស ' + g + ' — ' + n + ' សិស្ស"><b>' + g + '</b><span class="grade-track"><span style="width:' + (n / max * 100).toFixed(1) + '%"></span></span><span class="grade-n">' + n + ' សិស្ស</span></li>').join('') + '</ul>' +
+    '<p class="dash-top"><span>ពិន្ទុខ្ពស់ជាងគេ</span>' + list.slice(0, 3).map(x => '<span><b>' + x.rank + '.</b> ' + esc(x.s.name) + '</span>').join('') + '</p>';
+}
+// Students close to (or past) the invitation-letter limit this month, or failing overall
+function renderAttentionList(){
+  const month = todayStr().slice(0, 7), scope = DB.meta.letter.scope || 'A', limit = Number(DB.meta.letter.threshold) || 14;
+  const rows = DB.students.map(s => {
+    const hours = absenceHoursFor(s.id, scope, month), avg = studentAverage(s.id);
+    return { s, hours, avg, absent: hours >= limit / 2, failing: avg != null && letterGrade(avg) === 'F' };
+  }).filter(x => x.absent || x.failing)
+    .sort((a, b) => b.hours - a.hours || (a.avg == null ? 101 : a.avg) - (b.avg == null ? 101 : b.avg));
+  $('#dashAttention').innerHTML = rows.length
+    ? rows.slice(0, 6).map(x => '<div class="attention-row"><b>' + esc(x.s.name) + '</b><span>' +
+        (x.absent ? '<span class="badge ' + (x.hours >= limit ? 'a' : 'l') + '">អវត្តមាន ' + x.hours + '/' + limit + ' ម៉ោង</span>' : '') +
+        (x.failing ? '<span class="badge a">មធ្យមភាគ ' + x.avg.toFixed(1) + '%</span>' : '') + '</span></div>').join('') +
+      (rows.length > 6 ? '<div class="hint">និងសិស្ស ' + (rows.length - 6) + ' នាក់ទៀត</div>' : '')
+    : '<div class="dash-td-empty">' + (DB.students.length ? 'គ្មានសិស្សដែលត្រូវតាមដានខែនេះទេ។' : 'មិនទាន់មានសិស្សនៅឡើយទេ។') + '</div>';
 }
 
 function renderDashboard(){
@@ -537,6 +721,11 @@ function renderDashboard(){
   else { $('#stBackup').textContent = 'មិនដែល'; $('#stBackupSub').textContent = 'នាំចេញទិន្នន័យ'; }
 
   renderTeachingDeskSummary();
+  renderAbsenceTrend();
+  renderAttentionList();
+  renderDashHero();
+  renderTodayAbsences();
+  renderLatestTest();
 
   $('#setSchool').value = DB.meta.schoolName || '';
   $('#setClass').value  = DB.meta.className || '';
@@ -544,83 +733,122 @@ function renderDashboard(){
   $('#setPM').checked  = DB.meta.schedule.afternoon !== false;
 }
 
+const khDigits = v => String(v == null ? '' : v).replace(/[០-៩]/g, d => '០១២៣៤៥៦៧៨៩'.indexOf(d));
 function renderStudents(){
-  const q = UI.studentSearch.trim().toLowerCase();
-  let list = studentsSorted();
-  if(q) list = list.filter(s => [s.name, s.studentNo, s.guardian, s.phone, s.address].some(v => String(v||'').toLowerCase().includes(q)));
+  const q = khDigits(UI.studentSearch).replace(/\s+/g, ' ').trim().toLowerCase();
+  const qDigits = /^[\d\s+-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+  const threshold = Number(DB.meta.letter.threshold) || 14, scope = DB.meta.letter.scope || 'A';
+  const all = studentsSorted().map(s => ({ s, abs: absenceHoursFor(s.id, scope), avg: studentAverage(s.id),
+    lacks: [['studentNo', 'លេខសម្គាល់'], ['gender', 'ភេទ'], ['dob', 'ថ្ងៃកំណើត'], ['guardian', 'អាណាព្យាបាល'], ['phone', 'ទូរស័ព្ទ']].filter(f => !s[f[0]]).map(f => f[1]) }));
+  const VIEWS = { all: ['ទាំងអស់', () => true], absent: ['អវត្តមានច្រើន', x => x.abs >= threshold], missing: ['ខ្វះព័ត៌មាន', x => x.lacks.length > 0] };
+  $$('#studentViews button').forEach(b => {
+    const v = VIEWS[b.dataset.sview], on = b.dataset.sview === UI.studentView;
+    b.textContent = v[0] + ' (' + all.filter(v[1]).length + ')'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  });
+  const matches = s => !q || [s.name, s.studentNo, s.guardian, s.phone, s.address, s.notes].some(v => khDigits(v).toLowerCase().includes(q)) ||
+    (qDigits.length > 2 && khDigits(s.phone).replace(/\D/g, '').includes(qDigits));
+  const list = all.filter(x => VIEWS[UI.studentView][1](x) && matches(x.s));
+  if(UI.studentSort === 'no') list.sort((a, b) => !a.s.studentNo - !b.s.studentNo || String(a.s.studentNo).localeCompare(String(b.s.studentNo), undefined, { numeric: true }));
+  if(UI.studentSort === 'absent') list.sort((a, b) => b.abs - a.abs);
+  if(UI.studentSort === 'avg') list.sort((a, b) => (b.avg == null ? -1 : b.avg) - (a.avg == null ? -1 : a.avg));
+  $('#studentSort').value = UI.studentSort;
 
-  const threshold = Number(DB.meta.letter.threshold) || 14;
-  const scope = DB.meta.letter.scope || 'A';
-
-  $('#studentsBody').innerHTML = list.map((s, i) => {
-    const absH = absenceHoursFor(s.id, scope);
-    const absCls = absH >= threshold ? 'a' : absH > 0 ? 'l' : 'p';
-    const absTxt = '<span class="badge ' + absCls + '">' + absH + ' ម៉ោង</span>';
-    const avg = studentAverage(s.id);
-    const avgTxt = avg == null ? '<span class="badge gray">—</span>' : '<b>' + avg.toFixed(1) + '%</b>';
-    return '<tr>' +
-      '<td>' + (i+1) + '</td><td>' + esc(s.studentNo || '—') + '</td>' +
-      '<td><b>' + esc(s.name) + '</b>' + (s.gender ? ' <span class="badge gray">' + esc(s.gender) + '</span>' : '') + '</td>' +
-      '<td>' + esc(s.gender || '—') + '</td><td>' + esc(s.guardian || '—') + '</td><td>' + esc(s.phone || '—') + '</td>' +
-      '<td>' + absTxt + '</td><td>' + avgTxt + '</td>' +
-      '<td class="td-actions">' +
-        '<button class="btn sm icon-only" data-letter="' + s.id + '" title="លិខិតអញ្ជើញ"><span class="icon" data-icon="mail"></span></button>' +
-        '<button class="btn sm" data-edit="' + s.id + '">កែ</button>' +
-        '<button class="btn sm danger" data-del="' + s.id + '">លុប</button>' +
+  $('#studentsBody').innerHTML = list.map((x, i) => {
+    const s = x.s, name = esc(s.name), id = esc(s.id);
+    const absCls = x.abs >= threshold ? 'a' : x.abs > 0 ? 'l' : 'p';
+    return '<tr><td class="stu-i">' + (i + 1) + '</td>' +
+      '<td class="stu-name"><button type="button" class="stu-open" data-edit="' + id + '" title="មើល ឬកែព័ត៌មាន">' + name + '</button>' +
+        '<span class="cell-sub">' + esc([s.studentNo || 'គ្មានលេខសម្គាល់', s.gender].filter(Boolean).join(' · ')) + '</span>' +
+        (UI.studentView === 'missing' ? '<span class="cell-sub stu-lacks">ខ្វះ៖ ' + x.lacks.join(', ') + '</span>' : '') + '</td>' +
+      '<td class="stu-guard">' + esc(s.guardian || '—') + (s.phone ? '<a class="cell-sub stu-tel" href="tel:' + esc(khDigits(s.phone).replace(/[^\d+]/g, '')) + '">' + esc(s.phone) + '</a>' : '') + '</td>' +
+      '<td class="stu-abs"><span class="stu-k">អវត្តមាន</span><span class="badge ' + absCls + '">' + x.abs + ' ម៉ោង</span></td>' +
+      '<td class="stu-avg"><span class="stu-k">មធ្យមភាគ</span>' + (x.avg == null ? '<span class="hint">មិនទាន់មាន</span>' : '<b>' + x.avg.toFixed(1) + '%</b>') + '</td>' +
+      '<td class="td-actions stu-act">' +
+        '<button type="button" class="btn sm" data-letter="' + id + '" aria-label="លិខិតអញ្ជើញ ' + name + '"><span class="icon" data-icon="mail"></span>លិខិត</button>' +
+        '<button type="button" class="btn sm" data-edit="' + id + '" aria-label="កែ ' + name + '"><span class="icon" data-icon="edit"></span>កែ</button>' +
       '</td></tr>';
   }).join('');
   fillIcons($('#studentsBody'));
-  $('#studentsEmpty').hidden = list.length > 0;
+  const none = !DB.students.length;
+  $('#studentsWrap').hidden = !list.length; $('#studentViews').hidden = none; $('#studentsEmpty').hidden = list.length > 0;
+  $('#studentsEmptyText').innerHTML = none ? 'មិនទាន់មានសិស្សនៅឡើយទេ។ ចុច <b>បន្ថែមសិស្ស</b> ឬនាំចូលបញ្ជី CSV ខាងក្រោម។'
+    : q ? 'រកមិនឃើញសិស្សដែលត្រូវនឹង «' + esc(UI.studentSearch.trim()) + '» ទេ។'
+    : UI.studentView === 'absent' ? 'គ្មានសិស្សអវត្តមានដល់ ' + threshold + ' ម៉ោងទេ។' : 'សិស្សទាំងអស់មានព័ត៌មានគ្រប់គ្រាន់។';
+  const girls = list.filter(x => x.s.gender === 'ស្រី').length;
+  $('#studentsCount').textContent = none || !list.length ? '' : 'បង្ហាញ ' + list.length + ' នាក់ · ស្រី ' + girls + ' នាក់' + (UI.studentView === 'absent' ? ' · អវត្តមានចាប់ពី ' + threshold + ' ម៉ោង' : '');
 }
 
+function shiftAttDate(step){
+  const d = new Date(UI.attDate + 'T00:00:00');
+  for(let i = 0; i < 7; i++){   // skip days without classes
+    d.setDate(d.getDate() + step);
+    if(getPeriodsForDate(localDateStr(d), DB.meta).length) break;
+  }
+  UI.attDate = localDateStr(d); renderAttendance();
+}
+// Rebuilding the table would drop keyboard focus, so put it back on the same button.
+function renderAttendanceKeepFocus(){
+  const a = document.activeElement, d = a && $('#attBody').contains(a) ? a.dataset : null;
+  const sel = d && (d.p ? '.pcell[data-sid="' + d.sid + '"][data-p="' + d.p + '"]' : d.quick ? '[data-quick="' + d.quick + '"][data-sid="' + d.sid + '"]' : '');
+  renderAttendance();
+  const el = sel && $(sel, $('#attBody')); if(el) el.focus({ preventScroll: true });
+}
 function renderAttendance(){
   $('#attDate').value = UI.attDate;
-  const periods = getPeriodsForDate(UI.attDate, DB.meta);
-  const dayDesc = describeDay(UI.attDate);
-  const di = $('#dayInfo'); di.innerHTML = dayDesc.html; di.classList.toggle('off', dayDesc.off); fillIcons(di);
+  const date = UI.attDate, periods = getPeriodsForDate(date, DB.meta), isOff = !periods.length;
+  const dayDesc = describeDay(date), di = $('#dayInfo');
+  di.innerHTML = dayDesc.html + (!isOff && date > todayStr() ? ' <span class="badge l">ថ្ងៃនេះមិនទាន់មកដល់ទេ</span>' : '');
+  di.classList.toggle('off', dayDesc.off); fillIcons(di);
+  $('#attToday').disabled = date === todayStr();
+  ['#attBar', '#attViews', '#attWrap', '#attFoot'].forEach(x => { $(x).hidden = isOff; });
+  const empty = (icon, msg) => { const el = $('#attEmpty'); el.hidden = !msg; el.innerHTML = msg ? '<span class="icon" data-icon="' + icon + '"></span><div>' + msg + '</div>' : ''; fillIcons(el); };
+  if(isOff){ $('#attBody').innerHTML = ''; empty('info', (holidayName(date) ? 'ថ្ងៃឈប់សម្រាក' : 'ថ្ងៃនេះគ្មានថ្នាក់') + ' — មិនចាំបាច់សម្គាល់វត្តមានទេ។'); return; }
 
-  const list = studentsSorted();
-  if(!periods.length){
-    $('#attBody').innerHTML = '';
-    $('#attEmpty').hidden = false;
-    $('#attEmpty').innerHTML = '<span class="icon" data-icon="info"></span><div>ថ្ងៃនេះគ្មានថ្នាក់ — មិនចាំបាច់សម្គាល់វត្តមានទេ។</div>';
-    fillIcons($('#attEmpty')); $('#attSummary').innerHTML = ''; return;
-  }
+  $('#attBar').dataset.status = $('#attTable').dataset.status = UI.attStatus;
+  $$('#attPick button').forEach(b => b.setAttribute('aria-pressed', b.dataset.st === UI.attStatus));
 
+  const all = studentsSorted(), total = { A:0, L:0, E:0 }, counts = {};
+  all.forEach(s => {
+    const c = counts[s.id] = { A:0, L:0, E:0 };
+    periods.forEach(p => { const st = getStudentPeriod(s.id, date, p.no); if(st !== 'P'){ c[st]++; total[st]++; } });
+  });
+  const isMarked = s => counts[s.id].A + counts[s.id].L + counts[s.id].E > 0;
+  const markedCount = all.filter(isMarked).length, q = UI.attSearch.trim().toLowerCase();
+  $$('#attViews button').forEach(b => {
+    const on = b.dataset.aview === UI.attView;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    b.textContent = b.dataset.aview === 'all' ? 'សិស្សទាំងអស់ (' + all.length + ')' : 'មានកំណត់ត្រា (' + markedCount + ')';
+  });
+  const list = all.filter(s => (UI.attView === 'all' || isMarked(s)) && (!q || [s.name, s.studentNo].some(v => String(v || '').toLowerCase().includes(q))));
+
+  const am = periods.filter(p => p.session === 'am'), pm = periods.filter(p => p.session === 'pm');
+  const pmStart = p => pm.length && p.no === pm[0].no ? ' pm-start' : '';
+  $('#attHead').innerHTML = '<tr><th scope="col">សិស្ស</th>' + periods.map(p => '<th scope="col" class="att-p' + pmStart(p) + '">ម៉ោងទី ' + p.no + '<small>' + p.time.replace(/:00/g, '') + '</small></th>').join('') +
+    '<th scope="col">សរុប</th><th scope="col">កត់ច្រើនម៉ោង</th></tr>';
+  const SYM = { P:'✓', A:'A', L:'L', E:'E' };
   $('#attBody').innerHTML = list.map(s => {
-    let cells = '';
-    periods.forEach((p, idx) => {
-      const st = getStudentPeriod(s.id, UI.attDate, p.no);
-      const sep = (idx === 4) ? '<span class="sep"></span>' : '';
-      cells += sep + '<button class="pcell st-' + st + '" data-sid="' + s.id + '" data-p="' + p.no + '" title="ម៉ោងទី ' + p.no + ' (' + p.time + ') — ' + STATUS[st] + '">' + p.no + '</button>';
-    });
-
-    const day = getStudentDay(s.id, UI.attDate);
-    const counts = { A:0, L:0, E:0 };
-    Object.values(day).forEach(v => { if(counts[v] != null) counts[v]++; });
-    let summary = '';
-    if(counts.A === 0 && counts.L === 0 && counts.E === 0) summary = '<span class="badge p">ពេញលេញ</span>';
-    else summary = (counts.A ? '<span class="badge a">A ' + counts.A + '</span> ' : '') + (counts.L ? '<span class="badge l">L ' + counts.L + '</span> ' : '') + (counts.E ? '<span class="badge e">E ' + counts.E + '</span>' : '');
-
-    const amPeriods = periods.filter(p => p.session === 'am');
-    const pmPeriods = periods.filter(p => p.session === 'pm');
-
-    return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.studentNo || '—') + '</td>' +
-      '<td><div class="period-grid">' + cells + '</div></td><td>' + summary + '</td>' +
-      '<td class="td-actions"><div class="quick-actions">' +
-        '<button class="btn icon-only sm" data-quick="present" data-sid="' + s.id + '" title="វត្តមានទាំងអស់"><span class="icon" data-icon="check"></span></button>' +
-        '<button class="btn icon-only sm danger" data-quick="absent" data-sid="' + s.id + '" title="អវត្តមានទាំងអស់"><span class="icon" data-icon="x"></span></button>' +
-        (amPeriods.length ? '<button class="btn icon-only sm" data-quick="am" data-sid="' + s.id + '" title="អវត្តមានព្រឹក"><span class="icon" data-icon="sun"></span></button>' : '') +
-        (pmPeriods.length ? '<button class="btn icon-only sm" data-quick="pm" data-sid="' + s.id + '" title="អវត្តមានល្ងាច"><span class="icon" data-icon="moon"></span></button>' : '') +
-      '</div></td></tr>';
+    const c = counts[s.id], name = esc(s.name);
+    const cells = periods.map(p => {
+      const st = getStudentPeriod(s.id, date, p.no);
+      return '<td class="att-p' + pmStart(p) + '"><button type="button" data-sid="' + esc(s.id) + '" data-p="' + p.no + '" title="ម៉ោងទី ' + p.no + ' (' + p.time + ') — ' + STATUS[st] + '" aria-label="' + name + ' ម៉ោងទី ' + p.no + ' ' + STATUS[st] + '" class="pcell st-' + st + '"><span class="pn">' + p.no + '</span>' + SYM[st] + '</button></td>';
+    }).join('');
+    const summary = isMarked(s) ? ['A', 'L', 'E'].filter(k => c[k]).map(k => '<span class="badge ' + k.toLowerCase() + '" title="' + STATUS[k] + ' ' + c[k] + ' ម៉ោង">' + k + ' ' + c[k] + '</span>').join(' ') : '<span class="badge p">ពេញលេញ</span>';
+    const quick = (key, label, ps) => {
+      const on = ps.every(p => getStudentPeriod(s.id, date, p.no) === UI.attStatus);
+      return '<button type="button" class="att-q' + (on ? ' on' : '') + '" data-quick="' + key + '" data-sid="' + esc(s.id) + '" aria-pressed="' + on + '" aria-label="' + name + ' ' + STATUS[UI.attStatus] + ' ' + label + '">' + label + '</button>';
+    };
+    return '<tr style="--n:' + periods.length + '"><td class="att-name"><b>' + name + '</b><span class="cell-sub">' + esc(s.studentNo || '—') + '</span></td>' + cells +
+      '<td class="att-sum">' + summary + '</td><td class="att-quick"><div>' + quick('all', 'ពេញថ្ងៃ', periods) +
+      (pm.length ? quick('am', 'ព្រឹក', am) + quick('pm', 'រសៀល', pm) : '') + '</div></td></tr>';
   }).join('');
-  fillIcons($('#attBody'));
-  $('#attEmpty').hidden = list.length > 0;
+  $('#attWrap').hidden = !list.length;
+  empty('users', list.length ? '' : !all.length ? 'សូមបន្ថែមសិស្សជាមុនសិន។' : q ? 'រកមិនឃើញសិស្សទេ។' : 'ថ្ងៃនេះមិនទាន់មានសិស្សអវត្តមាន យឺត ឬសុំច្បាប់ទេ។');
 
-  const stats = dayHoursStats(UI.attDate);
-  const totalPossible = list.length * periods.length;
-  const presentHours = totalPossible - stats.absent;
-  $('#attSummary').innerHTML = '<b>' + fmtDate(UI.attDate) + ':</b> ម៉ោងសិក្សាសរុប ' + totalPossible + ' ម៉ោង · <span class="badge p">មានវត្តមាន ' + presentHours + '</span> <span class="badge a">អវត្តមាន ' + stats.absent + '</span> <span class="badge l">យឺត ' + stats.late + '</span> <span class="badge e">សុំច្បាប់ ' + stats.excused + '</span>';
+  const possible = all.length * periods.length;
+  $('#attSummary').innerHTML = '<b>' + fmtDate(date) + '</b> · សរុប ' + possible + ' ម៉ោង = <span class="badge p">មានវត្តមាន ' + (possible - total.A - total.L - total.E) + '</span> <span class="badge a">អវត្តមាន ' + total.A + '</span> <span class="badge l">យឺត ' + total.L + '</span> <span class="badge e">សុំច្បាប់ ' + total.E + '</span>';
+  $('#attClear').disabled = !DB.attendance[date];
+  $('#tab-attendance').style.setProperty('--att-top', $('.topbar').offsetHeight + 'px');
+  $('#tab-attendance').style.setProperty('--att-bar', $('#attBar').offsetHeight + 'px');
 }
 
 function fmtNum(x){ return Number.isInteger(x) ? String(x) : String(round2(x)); }
@@ -634,9 +862,9 @@ function testsSorted(){ return DB.tests.slice().sort((a, b) => (a.date || '').lo
 function activeTestObj(){ return DB.tests.find(t => t.id === UI.activeTest) || null; }
 function syncTestForm(){
   const t = $('#tType').value;
-  $('#tMonth').style.display = t === 'monthly' ? '' : 'none';
-  $('#tSemester').style.display = t === 'semester' ? '' : 'none';
-  $('#tCustom').style.display = t === 'other' ? '' : 'none';
+  $('#tMonthField').hidden = t !== 'monthly';
+  $('#tSemesterField').hidden = t !== 'semester';
+  $('#tCustomField').hidden = t !== 'other';
 }
 function resultCellsHtml(r){
   if(!r) return '<td class="r-total">—</td><td class="r-avg">—</td><td class="r-grade"><span class="badge gray">—</span></td>';
@@ -646,7 +874,7 @@ function resultCellsHtml(r){
 
 function renderGrades(){
   $('#subjectChips').innerHTML = DB.subjects.map((s,i) =>
-    '<span class="chip">' + esc(s) + '<button data-subdel="' + i + '"><span class="icon" data-icon="x"></span></button></span>'
+    '<span class="chip">' + esc(s) + '<button data-subdel="' + i + '" aria-label="លុបមុខវិជ្ជា ' + esc(s) + '"><span class="icon" data-icon="x"></span></button></span>'
   ).join('') || '<div class="hint">គ្មានមុខវិជ្ជានៅឡើយទេ។</div>';
   fillIcons($('#subjectChips'));
 
@@ -661,34 +889,51 @@ function renderGrades(){
   syncTestForm();
   if(!$('#tDate').value) $('#tDate').value = todayStr();
 
-  // test list
   const tests = testsSorted();
-  $('#testBody').innerHTML = tests.map(t => {
-    const sc = DB.testScores[t.id] || {};
-    const entered = DB.students.filter(s => testResult(t.id, s.id)).length;
-    return '<tr><td><b>' + esc(t.name) + '</b></td><td>' + esc(fmtDate(t.date)) + '</td><td>' + entered + '/' + DB.students.length + '</td>' +
-      '<td class="td-actions"><button class="btn sm" data-testopen="' + t.id + '">បញ្ចូលពិន្ទុ</button>' +
-      '<button class="btn sm danger" data-testdel="' + t.id + '">លុប</button></td></tr>';
-  }).join('');
-  $('#testEmpty').hidden = tests.length > 0;
-
   // active test selector
   if(!DB.tests.some(t => t.id === UI.activeTest)) UI.activeTest = tests.length ? tests[tests.length - 1].id : '';
   $('#testSelect').innerHTML = tests.length
     ? tests.map(t => '<option value="' + t.id + '">' + esc(t.name + ' · ' + fmtDate(t.date)) + '</option>').join('')
     : '<option value="">— មិនទាន់មានការប្រឡង —</option>';
   $('#testSelect').value = UI.activeTest;
+  $('#deleteTestBtn').hidden = !tests.length;
+  if(!DB.subjects.length) $('#gradeSettings').open = true;   // nothing can be scored without a subject
+  if(!tests.length && currentRole !== 'monitor') toggleNewTest(true);
+  showGradeView(UI.gradeView);
   renderScoreGrid();
   renderRanking();
+}
+function toggleNewTest(open){
+  $('#newTestForm').hidden = !open;
+  $('#newTestToggle').setAttribute('aria-expanded', String(open));
+}
+function showGradeView(view){
+  UI.gradeView = view;
+  $('#gradeScores').hidden = view !== 'scores';
+  $('#gradeRanking').hidden = view !== 'ranking';
+  $$('[data-gview]').forEach(b => { const on = b.dataset.gview === view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+}
+// Hide rows instead of redrawing, so a score being typed is never lost
+function filterScoreRows(){
+  const q = UI.scoreSearch.trim().toLowerCase();
+  $$('#scoreBody tr').forEach(tr => {
+    const s = findStudent(tr.dataset.sid);
+    tr.hidden = !!q && !(s && [s.name, s.studentNo].some(v => String(v || '').toLowerCase().includes(q)));
+  });
+}
+function isOverMax(subject, value){
+  const max = subjectMaxPoints(subject);
+  return max > 0 && value !== '' && value != null && Number(value) > max;
 }
 
 function renderScoreGrid(){
   const t = activeTestObj();
-  const empty = (msg) => { $('#scoreHead').innerHTML = ''; $('#scoreBody').innerHTML = ''; $('#scoreEmpty').hidden = false; $('#scoreEmpty').querySelector('div').textContent = msg; };
-  if(!t) return empty('សូមបន្ថែមការប្រឡងខាងលើជាមុនសិន។');
-  if(!DB.subjects.length) return empty('សូមបន្ថែមមុខវិជ្ជាជាមុនសិន។');
+  const setBlank = blank => { $('#scoreTable').parentElement.hidden = blank; $('#scoreHint').hidden = blank || currentRole === 'monitor'; $('#scoreEmpty').hidden = !blank; };
+  const empty = (msg) => { $('#scoreHead').innerHTML = ''; $('#scoreBody').innerHTML = ''; setBlank(true); $('#scoreEmpty').querySelector('div').textContent = msg; };
+  if(!t) return empty('មិនទាន់មានការប្រឡងទេ។ ចុច «ការប្រឡងថ្មី» ដើម្បីចាប់ផ្ដើម។');
+  if(!DB.subjects.length) return empty('សូមបន្ថែមមុខវិជ្ជាខាងក្រោមជាមុនសិន។');
   if(!DB.students.length) return empty('សូមបន្ថែមសិស្សជាមុនសិន។');
-  $('#scoreEmpty').hidden = true;
+  setBlank(false);
   $('#scoreHead').innerHTML = '<tr><th>សិស្ស</th><th>លេខសម្គាល់</th>' + DB.subjects.map(s => '<th>' + esc(s) + '</th>').join('') +
     '<th>ពិន្ទុសរុប</th><th>មធ្យមភាគ</th><th>និទ្ទេស</th></tr>';
   const sc = DB.testScores[t.id] || {};
@@ -697,15 +942,15 @@ function renderScoreGrid(){
     const row = sc[s.id] || {};
     const inputs = DB.subjects.map((sub, i) => {
       const v = row[sub] == null ? '' : row[sub];
-      return '<td><input type="number" inputmode="decimal" class="input score-input" data-sid="' + s.id + '" data-sub="' + i + '" min="0" step="0.25" value="' + esc(v) + '" placeholder="—"' + ro + '></td>';
+      return '<td><input type="number" inputmode="decimal" class="input score-input' + (isOverMax(sub, v) ? ' over-max' : '') + '" aria-label="' + esc(s.name + ' ' + sub) + '" data-sid="' + s.id + '" data-sub="' + i + '" min="0" step="0.25" value="' + esc(v) + '" placeholder="—"' + ro + '></td>';
     }).join('');
     return '<tr data-sid="' + s.id + '"><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.studentNo || '—') + '</td>' + inputs + resultCellsHtml(testResult(t.id, s.id)) + '</tr>';
   }).join('');
+  filterScoreRows();
 }
 
 function renderRanking(){
   const t = activeTestObj();
-  $('#rankTitle').textContent = t ? 'ចំណាត់ថ្នាក់ · ' + t.name : 'ចំណាត់ថ្នាក់';
   const list = t ? rankTest(t.id) : [];
   $('#rankBody').innerHTML = list.map(x => {
     const r = x.r;
@@ -717,12 +962,17 @@ function renderRanking(){
   $('#exportRankBtn').disabled = list.length === 0;
   $('#exportRankHtmlBtn').disabled = list.length === 0;
   $('#honorBtn').disabled = list.length === 0;
-  if(list.length){
-    const counts = {}; list.forEach(x => { counts[x.r.grade] = (counts[x.r.grade] || 0) + 1; });
-    const mean = list.reduce((a, x) => a + x.r.avg, 0) / list.length;
-    $('#rankSummary').innerHTML = '<b>' + list.length + '</b> សិស្ស · មធ្យមភាគថ្នាក់ <b>' + mean.toFixed(2) + '</b> · ' +
-      ['A','B','C','D','E','F'].filter(g => counts[g]).map(g => '<span class="badge ' + gradeClass(g) + '">' + g + '</span> ' + counts[g]).join(' &nbsp; ');
-  } else { $('#rankSummary').textContent = ''; }
+  $('#rankSummary').hidden = !t || !DB.students.length;
+  if(!t) return;
+  const cfg = gradingCfg(), n = list.length, incomplete = list.filter(x => x.r.missing > 0).length;
+  const mean = n ? list.reduce((a, x) => a + x.r.avg, 0) / n : 0, passed = list.filter(x => x.r.grade !== 'F').length;
+  const counts = {}; list.forEach(x => { counts[x.r.grade] = (counts[x.r.grade] || 0) + 1; });
+  const stat = (k, v, note) => '<div><span>' + k + '</span><b>' + v + '</b>' + (note ? '<small>' + note + '</small>' : '') + '</div>';
+  $('#rankSummary').innerHTML =
+    stat('បានបញ្ចូលពិន្ទុ', n + '/' + DB.students.length, incomplete ? incomplete + ' នាក់ខ្វះមុខវិជ្ជាខ្លះ' : 'សិស្ស') +
+    stat('មធ្យមភាគថ្នាក់', n ? mean.toFixed(2) : '—', 'លើ ' + fmtNum(cfg.maxAvg)) +
+    stat('ជាប់', n ? passed + '/' + n : '—', n ? Math.round(passed / n * 100) + '%' : '') +
+    '<div class="exam-grades"><span>និទ្ទេស</span><p>' + (n ? ['A','B','C','D','E','F'].filter(g => counts[g]).map(g => '<span><span class="badge ' + gradeClass(g) + '">' + g + '</span> ' + counts[g] + '</span>').join('') : '—') + '</p></div>';
 }
 
 /* ---------- Excel import of scores ---------- */
@@ -982,8 +1232,7 @@ function setupTeachingDeskFrame(){
     body{background:var(--bg);font-family:var(--font);color:var(--ink)}
     .app{display:block;min-height:0}
     .app>aside{display:none}
-    main{max-width:none;margin:0;padding:4px 2px 24px}
-    #main{margin:0;padding:16px}
+    main#main{max-width:none;margin:0;padding:2px 2px 16px}
     #main>.grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));width:100%}
     .teaching-lesson-grid{align-items:stretch;padding-top:16px}
     .teaching-lesson-grid>.card{display:flex;flex-direction:column;min-width:0}
@@ -993,22 +1242,48 @@ function setupTeachingDeskFrame(){
     .item-actions .btn{min-height:36px;padding:7px 12px;font-size:13px;justify-content:center}
     .item-actions .btn.ghost{background:#fff;color:#334155;border-color:#d4dae4}
     h1,h2,h3,.card-title,.section-title{font-family:var(--font);font-weight:600;color:var(--ink)}
-    main>h1{font-size:22px;line-height:1.4;margin:0}
+    h1{font-size:20px;line-height:1.5;letter-spacing:0;margin:0}
+    .ov{top:var(--vt,0);bottom:auto;height:var(--vh,100%)}
+    .md{max-height:100%}.md.md-preview{height:100%}.pv-frame{min-height:0}.pv-img-wrap img{max-height:none}
     main>.sub{margin:0;color:var(--mut);font-size:13px}
-    main>.card{margin-top:16px!important;padding:16px;border-radius:14px;box-shadow:0 1px 3px rgba(15,23,42,.06),0 4px 12px rgba(15,23,42,.04)}
+    .card{border-radius:14px}
     main>.card h2{font-size:18px;line-height:1.45;margin:8px 0 2px}
     main>.card small{display:block;color:var(--mut);font-size:13px}
-    main>.section-title{font-size:18px;line-height:1.45;margin:20px 0 8px}
-    main>.card.banner{background:var(--primary-soft);border-color:#c7d2fe}
-    main>.card.banner .card-title{font-size:16px;margin:0}
-    main>.card>.empty-t{padding:4px 0;color:var(--mut);font-size:13px}
     .bar{gap:8px}
-    .btn{background:#4f46e5;border-radius:10px}.btn.ghost{background:#fff;color:#0f172a;border-color:#d4dae4}
+    .btn{background:#4f46e5;border-radius:10px;font-weight:500}.btn.ghost{background:#fff;color:#0f172a;border-color:#d4dae4}
     input,select,textarea{background:#fff;border-color:#d4dae4}
     .tag{background:#eef2ff;color:#475569}.banner{background:#eef2ff}
-    @media (max-width:700px){#main{margin:0;padding:10px}#main>.grid{grid-template-columns:1fr}.teaching-lesson-grid{padding-top:10px}}
+    @media (max-width:700px){#main>.grid{grid-template-columns:1fr}.teaching-lesson-grid{padding-top:10px}}
   `;
   doc.head.appendChild(style);
+  new ResizeObserver(fitTeachingDesk).observe(doc.getElementById('main'));
+  new MutationObserver(fitTeachingDesk).observe(doc.body, { childList: true });   // dialogs are added to the body
+  fitTeachingDesk();
+}
+// The frame is as tall as its content, so only the page scrolls. Dialogs inside it are
+// placed over the part of the frame that is on screen.
+function fitTeachingDesk(){
+  const frame = $('#teachingDeskFrame'), doc = frame && frame.contentDocument, main = doc && doc.getElementById('main');
+  if(!main || !frame.offsetWidth) return;
+  // The menu sticks just under the top bar (which itself scrolls away on some tablet sizes)
+  const menu = $('.teaching-desk-toolbar'), bar = $('.topbar');
+  const stickAt = (getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0) + 6;
+  menu.style.setProperty('--td-top', stickAt + 'px');
+  frame.style.scrollMarginTop = (stickAt + menu.offsetHeight + 12) + 'px';
+  const side = $('.sidebar').getBoundingClientRect(), top = Math.max(0, menu.getBoundingClientRect().bottom + 7);
+  const bottom = side.top > window.innerHeight / 2 ? side.top : window.innerHeight;
+  const fill = bottom - stickAt - menu.offsetHeight - 60;
+  const height = Math.ceil(Math.max(main.offsetHeight, fill, 360)) + 'px';
+  if(frame.style.height !== height) frame.style.height = height;
+  const box = frame.getBoundingClientRect(), from = Math.max(top, box.top), to = Math.min(bottom, box.bottom);
+  doc.documentElement.style.setProperty('--vt', (from - box.top) + 'px');
+  doc.documentElement.style.setProperty('--vh', Math.max(280, to - from) + 'px');
+}
+function markTeachingView(view){
+  $$('#tab-notes [data-td-view]').forEach(b => {
+    const on = b.dataset.tdView === view;
+    b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+  });
 }
 
 const TEMPLATE_OFFICE = 'មន្ទីរអប់រំ យុវជន និងកីឡាខេត្តតាកែវ';
@@ -1024,7 +1299,7 @@ function letterCfg(){
     signPlace: L.signPlace || DB.meta.honorPlace || 'វិ.អង្គរនាប',
     place: L.meetingPlace || school,
     time: L.meetingTime || '09:00',
-    date: L.meetingDate || '',
+    date: L.meetingDate || tomorrowStr(),
     issueDate: L.issueDate || ''
   };
 }
@@ -1034,7 +1309,7 @@ function renderLetters(){
   $('#letterMonth').value = UI.letterMonth;
   $('#letterThreshold').value = L.threshold;
   $('#letterScope').value = L.scope;
-  $('#letterMeetDate').value = L.meetingDate || tomorrowStr();
+  $('#letterMeetDate').value = cfg.date;
   $('#letterMeetTime').value = L.meetingTime || '09:00';
   $('#letterMeetPlace').value = cfg.place;
   $('#letterPrincipal').value = cfg.principal;
@@ -1048,28 +1323,40 @@ function renderLetters(){
   [cfg.school, 'ការិយាល័យនាយកសាលា', 'បន្ទប់ប្រជុំ', 'បន្ទប់គ្រូបន្ទុកថ្នាក់'].concat(L.places || []).forEach(p => { if(p && !PLACE_OPTS.includes(p)) PLACE_OPTS.push(p); });
   $('#placeChips').innerHTML = PLACE_OPTS.map((p, i) => '<button type="button" class="btn sm' + (p === cfg.place ? ' primary' : '') + '" data-place="' + i + '">' + esc(p) + '</button>').join('');
 
-  const threshold = Number(L.threshold) || 14;
-  const scope = L.scope || 'A';
-  const month = UI.letterMonth;
-  const rows = [];
-  studentsSorted().forEach(s => {
-    const details = absenceDetailsFor(s.id, scope, month);
-    const hours = details.reduce((total, day) => total + day.hours, 0);
-    if(hours >= threshold) rows.push({ s, hours, days: details.length });
-  });
-  $('#letterCandidates').innerHTML = rows.map(r => {
-    return '<tr><td><b>' + esc(r.s.name) + '</b></td><td>' + esc(r.s.studentNo || '—') + '</td><td>' + esc(r.s.guardian || '—') + '</td>' +
-      '<td><span class="badge a">' + r.hours + ' ម៉ោង</span></td><td>' + r.days + ' ថ្ងៃ</td>' +
-      '<td class="td-actions"><button class="btn sm primary" data-genletter="' + r.s.id + '"><span class="icon" data-icon="mail"></span>បង្កើតលិខិត</button></td></tr>';
-  }).join('');
+  const monthText = 'ខែ' + (KHMER_MONTHS[Number(UI.letterMonth.slice(5, 7)) - 1] || '') + ' ' + UI.letterMonth.slice(0, 4);
+  const rows = letterCandidates();
+  $('#letterCandidates').innerHTML = rows.map(({ s, hours, excused, days }) =>
+    '<tr><td><b>' + esc(s.name) + '</b>' + (s.studentNo ? '<small class="cell-sub">' + esc(s.studentNo) + '</small>' : '') + '</td><td>' + esc(s.guardian || '—') + '</td>' +
+      '<td>' + (s.phone ? '<a href="tel:' + esc(String(s.phone).replace(/[^\d+]/g, '')) + '">' + esc(s.phone) + '</a>' : '—') + '</td>' +
+      '<td><span class="badge a">' + hours + ' ម៉ោង</span>' + (excused ? '<small class="cell-sub">សុំច្បាប់ ' + excused + ' ម៉ោង</small>' : '') + '</td><td>' + days + ' ថ្ងៃ</td>' +
+      '<td class="td-actions"><button class="btn sm" data-genletter="' + s.id + '" aria-label="មើលលិខិត ' + esc(s.name) + '"><span class="icon" data-icon="mail"></span>មើលលិខិត</button></td></tr>').join('');
   fillIcons($('#letterCandidates'));
   $('#letterEmpty').hidden = rows.length > 0;
+  $('#letterCandidates').closest('.table-wrap').hidden = !rows.length;
+  $('#letterCount').textContent = rows.length ? rows.length + ' នាក់ · ' + monthText : monthText;
+  $('#letterAllBtn').hidden = !rows.length;
+  $('#letterReportMonth').textContent = monthText;
+  $('#letterDateWarn').hidden = !meetingIsPast();
+}
+// Students at or over the absence limit in the chosen month, most absent first
+function letterCandidates(){
+  const L = DB.meta.letter, limit = Number(L.threshold) || 14;
+  return studentsSorted().map(s => {
+    const details = absenceDetailsFor(s.id, L.scope || 'A', UI.letterMonth);
+    return { s, hours: details.reduce((a, d) => a + d.hours, 0), excused: details.reduce((a, d) => a + d.excused, 0), days: details.length };
+  }).filter(x => x.hours >= limit).sort((a, b) => b.hours - a.hours);
+}
+function meetingIsPast(){ const d = letterCfg().date; return !!d && d < todayStr(); }
+function shiftLetterMonth(step){
+  const d = new Date(UI.letterMonth + '-01T00:00:00');
+  d.setMonth(d.getMonth() + step);
+  UI.letterMonth = localDateStr(d).slice(0, 7); renderLetters();
 }
 
 function monthlyAttendanceTotals(sid, month){
   const totals = { absent: 0, late: 0, excused: 0 };
   for(const date of Object.keys(DB.attendance || {})){
-    if(month && date.slice(0, 7) !== month) continue;
+    if((month && date.slice(0, 7) !== month) || holidayName(date)) continue;
     const day = DB.attendance[date] && DB.attendance[date][sid];
     if(!day) continue;
     Object.values(day).forEach(status => {
@@ -1160,7 +1447,7 @@ function exportMonthlyStudentReportSample(){
       return '<tr><td>' + (i + 1) + '</td><td class="left">' + esc(sub) + '</td><td>' + toKhDigits(max) + '</td><td>' + (val == null || isNaN(val) ? '—' : fmtNum(val)) + '</td><td>' + grade + '</td><td class="left">' + comment + '</td></tr>';
     }).join('');
     const att = monthlyAttendanceTotals(s.id, month), entries = [];
-    Object.keys(DB.attendance || {}).filter(d => d.slice(0, 7) === month).sort().forEach(date => {
+    Object.keys(DB.attendance || {}).filter(d => d.slice(0, 7) === month && !holidayName(d)).sort().forEach(date => {
       const day = DB.attendance[date] && DB.attendance[date][s.id]; if(!day) return;
       const statuses = Object.values(day).filter(Boolean);
       statuses.forEach(st => entries.push('<tr><td>' + esc(date) + '</td><td>' + (st === 'E' ? 'មានច្បាប់' : st === 'L' ? 'មកយឺត' : 'ឥតច្បាប់') + '</td><td>—</td><td>' + (st === 'E' ? 'បានទទួលការអនុញ្ញាត' : 'បានជូនដំណឹងដល់អាណាព្យាបាល') + '</td></tr>'));
@@ -1168,7 +1455,7 @@ function exportMonthlyStudentReportSample(){
     const monthStart = new Date(month + '-01T00:00:00'), nextMonth = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1);
     let schoolDays = 0, presentDays = 0;
     for(const cursor = new Date(monthStart); cursor < nextMonth; cursor.setDate(cursor.getDate() + 1)){
-      const date = cursor.toISOString().slice(0, 10), periods = getPeriodsForDate(date, DB.meta);
+      const date = localDateStr(cursor), periods = getPeriodsForDate(date, DB.meta);
       if(!periods.length) continue;
       schoolDays++;
       const day = DB.attendance[date] && DB.attendance[date][s.id];
@@ -1180,7 +1467,7 @@ function exportMonthlyStudentReportSample(){
     const rankText = rank ? rank.rank + ' / ' + ranked.length : '— / ' + DB.students.length;
     return '<section class="student-report-page"><div class="kh-header"><b>ព្រះរាជាណាចក្រកម្ពុជា</b><br><b>ជាតិ សាសនា ព្រះមហាក្សត្រ</b></div>' +
       '<p class="school-name"><b>' + esc(school) + '</b></p>' +
-      '<h1>របាយការណ៍លទ្ធផលសិក្សា និងវត្តមានសិស្ស</h1><p class="center"><b>ប្រចាំ</b> ខែ' + esc(monthLabel) + ' / ឆ្នាំសិក្សា ២០២៦-២០២៧</p>' +
+      '<h1>របាយការណ៍លទ្ធផលសិក្សា និងវត្តមានសិស្ស</h1><p class="center"><b>ប្រចាំ</b> ខែ' + esc(monthLabel) + ' / ឆ្នាំសិក្សា ' + honorAcademicYear(new Date(month + '-01T00:00:00')) + '</p>' +
       '<table class="info"><tr><th>ព័ត៌មានសិស្ស</th><th>ព័ត៌មានថ្នាក់រៀន</th></tr><tr><td><b>ឈ្មោះសិស្ស៖</b> ' + esc(s.name) + '<br><b>អត្តលេខ៖</b> ' + esc(s.studentNo || '—') + '<br><b>ភេទ៖</b> ' + esc(s.gender || '—') + '</td><td><b>ថ្នាក់ទី៖</b> ' + esc(DB.meta.className || '—') + '<br><b>គ្រូបន្ទុកថ្នាក់៖</b> ' + esc(teacher) + '<br><b>កាលបរិច្ឆេទ៖</b> ' + esc(reportDate) + '</td></tr></table>' +
       '<h2>១. តារាងពិន្ទុ និងលទ្ធផលសិក្សា</h2><table><tr><th>ល.រ</th><th>មុខវិជ្ជា</th><th>ពិន្ទុអតិបរមា</th><th>ពិន្ទុទទួលបាន</th><th>និទ្ទេស</th><th>មតិយោបល់របស់គ្រូ</th></tr>' + subjectRows +
       '<tr class="total"><th colspan="2">សរុប / មធ្យមភាគ</th><th>' + toKhDigits(totalMax) + '</th><th>' + totalScore + '</th><th>' + (rank ? rank.r.grade : letterGrade(overall)) + '</th><th>ចំណាត់ថ្នាក់៖ ' + rankText + ' · មធ្យមភាគ៖ ' + avg + '</th></tr></table>' +
@@ -1188,7 +1475,7 @@ function exportMonthlyStudentReportSample(){
       '<table><tr><th>ថ្ងៃសិក្សាសរុប</th><th>វត្តមាន</th><th>អវត្តមាន (មានច្បាប់)</th><th>អវត្តមាន (ឥតច្បាប់)</th><th>មកយឺត</th><th>កំណត់សម្គាល់ / មូលហេតុសំខាន់ៗ</th></tr>' +
       '<tr><td>' + schoolDays + ' ថ្ងៃ</td><td>' + presentDays + ' ថ្ងៃ</td><td>' + att.excused + ' ដង</td><td>' + att.absent + ' ដង</td><td>' + att.late + ' ដង</td><td>' + attendanceNote + '</td></tr></table>' +
       '<h2>៣. សេចក្តីសន្និដ្ឋាន និងហត្ថលេខា</h2><p><b>មតិយោបល់រួមរបស់គ្រូបន្ទុកថ្នាក់៖</b> សិស្សគួរបន្តខិតខំសិក្សា និងចូលរៀនឲ្យបានទៀងទាត់។</p>' +
-      '<table class="sign"><tr><th>មតិ និងហត្ថលេខាអាណាព្យាបាល</th><th>គ្រូបន្ទុកថ្នាក់</th></tr><tr><td>................................<br><br>ហត្ថលេខា៖ ........................</td><td>ថ្ងៃទី...... ខែ...... ឆ្នាំ២០២៦<br><br>ហត្ថលេខា៖ ........................<br>' + esc(teacher) + '</td></tr></table></section>';
+      '<table class="sign"><tr><th>មតិ និងហត្ថលេខាអាណាព្យាបាល</th><th>គ្រូបន្ទុកថ្នាក់</th></tr><tr><td>................................<br><br>ហត្ថលេខា៖ ........................</td><td>ថ្ងៃទី...... ខែ...... ឆ្នាំ' + toKhDigits(new Date().getFullYear()) + '<br><br>ហត្ថលេខា៖ ........................<br>' + esc(teacher) + '</td></tr></table></section>';
   }).join('');
   if(!pages){ toast('មិនទាន់មានសិស្សសម្រាប់នាំចេញទេ។', true); return; }
   const popup = window.open('', '_blank'); if(!popup){ toast('សូមអនុញ្ញាតបង្អួចថ្មី ដើម្បីបង្កើត PDF។', true); return; }
@@ -1198,7 +1485,7 @@ function exportMonthlyStudentReportSample(){
 
 function saveLetterSettings(){
   const L = DB.meta.letter;
-  L.threshold = Number($('#letterThreshold').value) || 14;
+  L.threshold = Math.max(1, Number($('#letterThreshold').value) || 14);
   L.scope = $('#letterScope').value;
   L.meetingDate = $('#letterMeetDate').value;
   L.meetingTime = $('#letterMeetTime').value || '09:00';
@@ -1212,16 +1499,27 @@ function saveLetterSettings(){
   L.places = Array.isArray(L.places) ? L.places : [];
   if(L.meetingPlace && !PLACE_OPTS.includes(L.meetingPlace)) L.places.unshift(L.meetingPlace);
   L.places = L.places.slice(0, 8);
-  saveDB(); renderLetters(); toast('រក្សាទុកការកំណត់លិខិតរួចរាល់');
+  saveDB(); renderLetters();
 }
 
+function backupClassName(){
+  const sel = $('#adminClassSelect');
+  return (sel && sel.value && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '') || DB.meta.className || '';
+}
+function backupCounts(db){
+  return [['សិស្ស', db.students.length], ['ថ្ងៃវត្តមាន', Object.keys(db.attendance).length], ['ការប្រឡង', db.tests.length], ['កំណត់ចំណាំ', db.notes.length]];
+}
 function renderBackup(){
-  $('#backupStatusText').innerHTML =
-    '<b>សិស្ស:</b> ' + DB.students.length + '<br>' +
-    '<b>ថ្ងៃវត្តមាន:</b> ' + Object.keys(DB.attendance).length + '<br>' +
-    '<b>ការប្រឡង:</b> ' + DB.tests.length + '<br>' +
-    '<b>កំណត់ចំណាំ:</b> ' + DB.notes.length + '<br>' +
-    '<b>បម្រុងទុកចុងក្រោយ:</b> ' + (DB.meta.lastBackup ? fmtDate(DB.meta.lastBackup.slice(0,10)) : 'មិនដែល');
+  const name = backupClassName(), last = DB.meta.lastBackup ? new Date(DB.meta.lastBackup) : null;
+  $$('.bk-class').forEach(el => { el.textContent = name ? ' · ' + name : ''; });
+  const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = last && !isNaN(last) ? Math.max(0, Math.round((midnight(new Date()) - midnight(last)) / 86400000)) : null;
+  const el = $('#backupLast');
+  el.className = 'bk-last ' + (days == null ? 'bad' : days > 14 ? 'warn' : 'good');
+  el.textContent = days == null ? 'មិនទាន់មានឯកសារបម្រុងទុកទេ'
+    : 'បម្រុងទុកចុងក្រោយ៖ ' + (days === 0 ? 'ថ្ងៃនេះ' : days === 1 ? 'ម្សិលមិញ' : days + ' ថ្ងៃមុន') + (days > 1 ? ' (' + fmtDate(DB.meta.lastBackup.slice(0, 10)) + ')' : '') + (days > 14 ? ' — គួរទាញយកថ្មី' : '');
+  $('#backupStats').innerHTML = backupCounts(DB).map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('');
+  ['#exportJsonBtn', '#importJsonBtn', '#wipeBtn'].forEach(id => { $(id).disabled = !currentClassId; });   // without a class nothing could be saved
 }
 
 /* ===================== LETTER GENERATION ===================== */
@@ -1254,6 +1552,7 @@ function buildLetter(studentId){
   const details = absenceDetailsFor(s.id, L.scope || 'A', UI.letterMonth);
   const totalHours = details.reduce((a, d) => a + d.hours, 0);
   const days = details.length;
+  const excused = details.reduce((a, d) => a + d.excused, 0);
 
   const issue = khDate(cfg.issueDate) || khDate(todayStr());
   const idt = issue.d;
@@ -1277,7 +1576,7 @@ function buildLetter(studentId){
     '<div class="lt-body">' +
       '<p>តបតាមកម្មវត្ថុខាងលើ ខ្ញុំបាទ សូមជំរាបជូនលោក លោកស្រីមេត្តាជ្រាបថា សិស្សឈ្មោះ <span class="lt-letter-value">' + esc(s.name) + '</span><span class="lt-letter-value">' + gender + '</span> រៀន<span class="lt-letter-value">' + esc(cls) + '</span>' +
         ' អវត្តមាន<span class="lt-letter-value">' + toKhDigits(days) + 'ថ្ងៃ</span> (សរុប <span class="lt-letter-value">' + toKhDigits(totalHours) + ' ម៉ោង</span>) ហើយ<span class="lt-letter-value">' + esc(absenceMonthText(details)) + '</span>' +
-        ' ដោយគ្មានមូលហេតុច្បាស់លាស់ ។ការឈប់នេះអាចធ្វើអោយប៉ះពាល់ការសិក្សារបស់កូន ហើយក៏អាចអោយកូន រៀនមិនទាន់គេ ហើយបណ្តាលអោយប្រលងធ្លាក់។</p>' +
+        (excused ? ' ក្នុងនោះសុំច្បាប់ <span class="lt-letter-value">' + toKhDigits(excused) + ' ម៉ោង</span>' : ' ដោយគ្មានមូលហេតុច្បាស់លាស់') + ' ។ការឈប់នេះអាចធ្វើអោយប៉ះពាល់ការសិក្សារបស់កូន ហើយក៏អាចអោយកូន រៀនមិនទាន់គេ ហើយបណ្តាលអោយប្រលងធ្លាក់។</p>' +
       '<p>ការប្រជុំនេះ មានគោលបំណង ដើម្បីពិភាក្សាស្វែងរកដំណោះស្រាយ ជួយដល់កូនរបស់ លោក លោកស្រី ដែលបានឈប់ច្រើនដងនោះ អោយកូនបានចូលរៀនជាប់លាប់ឡើងវិញ និងដើម្បីទប់ស្កាត់កុំអោយកូននេះ បោះបង់ការសិក្សាទៀតផង ។ គោលបំណងរបស់សាលារៀន គឺធានាកូនរបស់លោកអ្នកមានចំណេះដឹង ប៉ុន្តែសាលារៀនមិនអាចធ្វើតែម្នាក់ឯងបានឡើយ ។ ដូច្នេះសាលារៀនត្រូវការពិភាក្សាជាមួយលោក លោកស្រី ដើម្បីរិះរកវិធានការឲ្យកូនរបស់លោក អ្នក មករៀនទៀងទាត់វិញ ។</p>' +
       '<p>អាស្រ័យដូចបានជម្រាបជូនខាងលើនេះ សូមលោក លោកស្រីអញ្ជើញចូលរួមក្នុងកិច្ចប្រជុំកុំបីខាន នៅ' + esc(cfg.place) + ' នៅ <span class="lt-letter-value">' + esc(meetDate) + '</span> វេលាម៉ោង <span class="lt-letter-value">' + esc(khTime(cfg.time)) + '</span> ដើម្បីពិភាក្សាអំពីបញ្ហានេះរួមគ្នាកុំបីខានឡើយ ។</p>' +
       '<p>សូមលោក លោកស្រី ទទួលនូវការគោរពរាប់អានអំពីខ្ញុំ។</p>' +
@@ -1286,20 +1585,25 @@ function buildLetter(studentId){
   '</div></div></div>';
 }
 function fitLetter(){
-  const body = $('#letterBody'), stage = body.querySelector('.lt-stage'), scale = body.querySelector('.lt-scale'), page = body.querySelector('.lt-page');
-  if(!stage || !$('#letterOverlay').classList.contains('open')) return;
-  const W = 793.7, avail = body.clientWidth - 32;
-  const s = Math.min(1, avail / W);
-  scale.style.transform = 'scale(' + s + ')';
-  stage.style.width = (W * s) + 'px';
-  stage.style.height = (page.offsetHeight * s) + 'px';
+  const body = $('#letterBody');
+  if(!$('#letterOverlay').classList.contains('open')) return;
+  const W = 793.7, k = Math.min(1, (body.clientWidth - 32) / W);
+  $$('.lt-stage', body).forEach(stage => {
+    stage.querySelector('.lt-scale').style.transform = 'scale(' + k + ')';
+    stage.style.width = (W * k) + 'px';
+    stage.style.height = (stage.querySelector('.lt-page').offsetHeight * k) + 'px';
+  });
 }
-function openLetter(studentId){
-  const s = findStudent(studentId); if(!s){ toast('រកមិនឃើញសិស្ស', true); return; }
-  UI.letterStudentId = studentId;
-  $('#letterBody').innerHTML = buildLetter(studentId);
+// One letter, or several in a row (each prints on its own page)
+function openLetter(ids){
+  const list = [].concat(ids).filter(findStudent);
+  if(!list.length){ toast('រកមិនឃើញសិស្ស', true); return; }
+  UI.letterStudentId = list[0];
+  $('#letterModalTitle').textContent = list.length > 1 ? 'លិខិតអញ្ជើញ ' + list.length + ' សន្លឹក' : 'លិខិតអញ្ជើញ · ' + findStudent(list[0]).name;
+  $('#letterBody').innerHTML = list.map(buildLetter).join('');
   $('#letterOverlay').classList.add('open');
   fitLetter(); $('#letterBody').scrollTop = 0;
+  if(meetingIsPast()) toast('កាលបរិច្ឆេទជួបក្នុងលិខិតបានកន្លងផុតហើយ', true);
 }
 function closeLetter(){ $('#letterOverlay').classList.remove('open'); UI.letterStudentId = null; }
 
@@ -1413,7 +1717,7 @@ function exportAttendanceAll(){
 }
 
 function exportStudentsCSV(){
-  const head = ['Student ID','Name','Gender','Date of Birth','Guardian','Phone','Address','Notes','Average %'];
+  const head = CSV_COLUMNS.map(c => c[1]).concat('Average %');
   const lines = [head.join(',')];
   studentsSorted().forEach(s => {
     const avg = studentAverage(s.id);
@@ -1423,42 +1727,127 @@ function exportStudentsCSV(){
   download('students-' + todayStr() + '.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8'); toast('នាំចេញ CSV រួចរាល់');
 }
 
+function downloadBackup(prefix){
+  const now = new Date(), payload = { app:'student-manager-kh', version: 3, exportedAt: now.toISOString(), data: DB };
+  const stamp = todayStr() + '-' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
+  const base = (backupClassName() || DB.meta.schoolName || 'school').replace(/[\\\/:*?"<>|\s]+/g, '_');   // keeps Khmer letters
+  download(prefix + '-' + base + '-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json');
+}
 function exportJSON(){
-  const payload = { app:'student-manager-kh', version: 3, exportedAt: new Date().toISOString(), data: DB };
-  const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
-  const base = (DB.meta.className || DB.meta.schoolName || 'school').replace(/[^\w\-]+/g,'_');
-  download('backup-' + base + '-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json');
+  downloadBackup('backup');
   DB.meta.lastBackup = new Date().toISOString();
   saveDB(); render(); toast('ទាញយកឯកសារបម្រុងទុករួចរាល់');
 }
 
-function importJSON(text, mode){
-  let parsed; try { parsed = JSON.parse(text); } catch(e){ toast('ឯកសារមិនត្រឹមត្រូវ។', true); return; }
-  const incoming = normalize(parsed && parsed.data ? parsed.data : parsed);
-  if(mode === 'replace'){
-    if(!confirm('ជំនួសទិន្នន័យទាំងអស់?\nមិនអាចត្រឡប់វិញបានទេ។')) return;
-    DB = incoming; DB.meta.lastBackup = new Date().toISOString(); saveDB(); render(); toast('ស្តារបាន ' + DB.students.length + ' សិស្ស');
-  } else { toast('មុខងារនេះមិនទាន់គាំទ្រទេ។', true); }
+// Returns { db, className, date } or { error }. normalize() turns any object into an empty
+// class, so the file must be recognised as a backup before it gets that far.
+function readBackupFile(text){
+  let file; try { file = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch(e){ return { error: 'ឯកសារនេះខូច ឬមិនមែនជាឯកសារ JSON ទេ។' }; }
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const raw = isObj(file) && isObj(file.data) ? file.data : file;
+  if(!isObj(raw) || (file.app && file.app !== 'student-manager-kh') || !Array.isArray(raw.students) || !raw.students.every(isObj) || !isObj(raw.meta) || !isObj(raw.attendance))
+    return { error: 'ឯកសារនេះមិនមែនជាឯកសារបម្រុងទុករបស់ប្រព័ន្ធនេះទេ។ ទិន្នន័យមិនបានផ្លាស់ប្ដូរឡើយ។' };
+  const date = new Date(file.exportedAt || '');
+  return { db: normalize(raw), className: String(raw.meta.className || ''), date: isNaN(date) ? null : date };
+}
+
+let backupAction = null;     // what the open dialog will do when confirmed
+function closeBackupDialog(){ $('#backupOverlay').classList.remove('open'); backupAction = null; }
+function openBackupDialog(title, body, okText, danger, action){
+  const classId = currentClassId;
+  $('#backupDialogTitle').textContent = title;
+  $('#backupDialogBody').innerHTML = body;
+  const ok = $('#backupDialogOk');
+  ok.textContent = okText; ok.className = 'btn ' + (danger ? 'bk-solid-danger' : 'primary'); ok.disabled = false;
+  backupAction = () => {
+    if(classId !== currentClassId){ toast('ថ្នាក់បានផ្លាស់ប្ដូរ។ សូមព្យាយាមម្ដងទៀត។', true); return; }
+    return action();
+  };
+  $('#backupOverlay').classList.add('open');
+  setTimeout(() => ($('#backupDialogBody input') || $('#backupOverlay .modal-foot [data-bk-close]')).focus(), 40);
+}
+// A copy of the present data is always downloaded first, so a mistake can be undone
+async function replaceClassData(next, doneText){
+  downloadBackup('before-change');
+  DB = next; saveDB(); render();
+  toast(await flushSave() ? doneText : 'បានប្ដូរលើអេក្រង់ ប៉ុន្តែមិនទាន់រក្សាទុកក្នុង Cloud ទេ។ សូមកុំបិទទំព័រនេះ។', hasUnsavedChanges());
+}
+
+function importJSON(text, fileName){
+  const file = readBackupFile(text);
+  if(file.error){ toast(file.error, true); return; }
+  const now = backupCounts(DB), then = backupCounts(file.db), mine = DB.meta.className || backupClassName();
+  const warn = [];
+  if(file.className && mine && normKey(file.className) !== normKey(mine)) warn.push('ឯកសារនេះជារបស់ថ្នាក់ «' + esc(file.className) + '» តែអ្នកកំពុងបើកថ្នាក់ «' + esc(mine) + '»។');
+  if(!file.db.students.length) warn.push('ឯកសារនេះមិនមានសិស្សទេ។');
+  openBackupDialog('ស្តារពីឯកសារ',
+    '<p class="bk-file"><b>' + esc(fileName || '') + '</b><span>' + [file.className && esc(file.className), file.date ? 'បម្រុងទុកថ្ងៃ ' + fmtDate(localDateStr(file.date)) : 'មិនស្គាល់កាលបរិច្ឆេទ'].filter(Boolean).join(' · ') + '</span></p>' +
+    warn.map(w => '<p class="bk-warn">' + w + '</p>').join('') +
+    '<table class="bk-compare"><thead><tr><th scope="col"></th><th scope="col">ឥឡូវនេះ</th><th scope="col">ក្រោយស្តារ</th></tr></thead><tbody>' +
+      now.map(([k, v], i) => '<tr><th scope="row">' + k + '</th><td>' + v + '</td><td' + (then[i][1] < v ? ' class="less"' : '') + '><b>' + then[i][1] + '</b></td></tr>').join('') + '</tbody></table>' +
+    '<p class="hint">ទិន្នន័យបច្ចុប្បន្នទាំងអស់របស់ថ្នាក់នេះនឹងត្រូវជំនួស។ ប្រព័ន្ធនឹងទាញយកច្បាប់ចម្លងបច្ចុប្បន្នឱ្យអ្នកជាមុនសិន។</p>',
+    'ជំនួស និងស្តារ', warn.length > 0, () => {
+      if(file.date) file.db.meta.lastBackup = file.date.toISOString();
+      if(DB.meta.className) file.db.meta.className = DB.meta.className;   // the open class keeps its own name
+      return replaceClassData(file.db, 'ស្តារបាន ' + file.db.students.length + ' សិស្ស');
+    });
+}
+const WIPE_WORD = 'លុប';
+function openWipeDialog(){
+  const name = backupClassName();
+  openBackupDialog('លុបទិន្នន័យថ្នាក់' + (name ? ' ' + name : ''),
+    '<p>ទិន្នន័យទាំងនេះនឹងត្រូវលុបចេញពី Cloud៖</p><ul class="bk-list">' + backupCounts(DB).map(([k, v]) => '<li>' + k + ' <b>' + v + '</b></li>').join('') + '</ul>' +
+    '<p class="hint">ឈ្មោះថ្នាក់ និងឈ្មោះសាលានៅដដែល តែការកំណត់ និងមុខវិជ្ជានឹងត្រឡប់ទៅលំនាំដើម។ ប្រព័ន្ធនឹងទាញយកច្បាប់ចម្លងឱ្យអ្នកជាមុនសិន។</p>' +
+    '<div class="field"><label for="wipeWord">សរសេរពាក្យ «' + WIPE_WORD + '» ដើម្បីបញ្ជាក់</label><input class="input" id="wipeWord" autocapitalize="off" spellcheck="false"></div>',
+    'លុបទិន្នន័យ', true, () => {
+      const next = defaultData(); next.meta.className = DB.meta.className; next.meta.schoolName = DB.meta.schoolName;
+      return replaceClassData(next, 'បានលុបទិន្នន័យថ្នាក់' + (name ? ' ' + name : ''));
+    });
+  $('#backupDialogOk').disabled = true;
 }
 
 /* ===================== ACTIONS & EVENT LISTENERS ===================== */
+const STUDENT_FIELDS = { studentNo:'#fNo', name:'#fName', gender:'#fGender', dob:'#fDob', guardian:'#fGuardian', phone:'#fPhone', address:'#fAddress', notes:'#fNotes' };
+const studentFormText = () => JSON.stringify(Object.values(STUDENT_FIELDS).map(x => $(x).value));
+function setFieldError(input, msg){ $(input + 'Error').textContent = msg; $(input).setAttribute('aria-invalid', !!msg); if(msg) $(input).focus(); }
 function openStudentModal(id){
-  UI.editingStudentId = id || null;
   const s = id ? findStudent(id) : null;
-  $('#modalTitle').textContent = s ? 'កែព័ត៌មានសិស្ស' : 'បន្ថែមសិស្ស';
-  $('#fNo').value = s ? (s.studentNo||'') : ''; $('#fName').value = s ? (s.name||'') : '';
-  $('#fGender').value = s ? (s.gender||'') : ''; $('#fDob').value = s ? (s.dob||'') : '';
-  $('#fGuardian').value = s ? (s.guardian||'') : ''; $('#fPhone').value = s ? (s.phone||'') : '';
-  $('#fAddress').value = s ? (s.address||'') : ''; $('#fNotes').value = s ? (s.notes||'') : '';
-  $('#overlay').classList.add('open'); setTimeout(()=> $('#fName').focus(), 40);
+  UI.editingStudentId = s ? s.id : null;
+  $('#modalTitle').textContent = s ? 'ព័ត៌មានសិស្ស' : 'បន្ថែមសិស្ស';
+  const gender = s ? normGender(s.gender) : '', dob = s ? normDob(s.dob) : '';
+  // Keep a value the list does not offer, so that saving never wipes it
+  $$('#fGender option[data-extra]').forEach(o => o.remove());
+  if(gender && ![...$('#fGender').options].some(o => o.value === gender)){ const o = new Option(gender, gender); o.dataset.extra = '1'; $('#fGender').add(o); }
+  for(const k in STUDENT_FIELDS) $(STUDENT_FIELDS[k]).value = s ? (s[k] || '') : '';
+  $('#fGender').value = gender; $('#fDob').value = dob;
+  const oddDob = s && s.dob && !dob;
+  $('#fDobHint').hidden = !oddDob; $('#fDobHint').textContent = oddDob ? 'បានកត់ទុកជា «' + s.dob + '» — សូមជ្រើសថ្ងៃឡើងវិញ' : '';
+  setFieldError('#fNo', ''); setFieldError('#fName', '');
+  $('#modalDelete').hidden = !s; $('#modalSaveNext').hidden = !!s;
+  UI.studentFormStart = studentFormText();
+  $('#overlay').classList.add('open'); $('#studentForm .modal-body').scrollTop = 0;
+  setTimeout(() => (s ? $('#modalClose') : $('#fName')).focus(), 40);
 }
 function closeModal(){ $('#overlay').classList.remove('open'); UI.editingStudentId = null; }
-function saveStudentFromModal(){
-  const name = $('#fName').value.trim(); if(!name){ toast('ត្រូវបំពេញឈ្មោះ។', true); $('#fName').focus(); return; }
-  const data = { studentNo: $('#fNo').value.trim(), name, gender: $('#fGender').value, dob: $('#fDob').value, guardian: $('#fGuardian').value.trim(), phone: $('#fPhone').value.trim(), address: $('#fAddress').value.trim(), notes: $('#fNotes').value.trim() };
-  if(UI.editingStudentId){ const s = findStudent(UI.editingStudentId); if(s) Object.assign(s, data); toast('បានកែសិស្ស'); }
-  else { DB.students.push(Object.assign({ id: uid(), createdAt: new Date().toISOString() }, data)); toast('បានបន្ថែមសិស្ស'); }
+function cancelStudentModal(){   // closing by hand: do not silently throw away typing
+  if(studentFormText() !== UI.studentFormStart && !confirm('ព័ត៌មានដែលបានកែមិនទាន់រក្សាទុកទេ។ បិទដោយមិនរក្សាទុក?')) return;
+  closeModal();
+}
+function saveStudentFromModal(addAnother){
+  const data = {}; for(const k in STUDENT_FIELDS) data[k] = $(STUDENT_FIELDS[k]).value.trim();
+  setFieldError('#fNo', ''); setFieldError('#fName', '');
+  if(!data.name){ setFieldError('#fName', 'សូមបំពេញឈ្មោះសិស្ស។'); return; }
+  const editing = UI.editingStudentId, s = editing ? findStudent(editing) : null;
+  if(editing && !s){ toast('សិស្សនេះត្រូវបានលុបរួចហើយ។', true); closeModal(); render(); return; }
+  if(data.studentNo && (!s || normKey(s.studentNo) !== normKey(data.studentNo))){
+    const other = DB.students.find(x => x !== s && normKey(x.studentNo) === normKey(data.studentNo));
+    if(other){ setFieldError('#fNo', 'លេខនេះជារបស់ ' + other.name + ' រួចហើយ។'); return; }
+  }
+  if(s){ if(!data.dob && !$('#fDobHint').hidden) data.dob = s.dob; Object.assign(s, data); toast('បានកែព័ត៌មាន ' + data.name); }
+  else { DB.students.push(Object.assign({ id: uid(), createdAt: new Date().toISOString() }, data)); toast('បានបន្ថែម ' + data.name); }
   saveDB(); closeModal(); render();
+  if(s){ const btn = $$('#studentsBody .stu-act [data-edit]').find(b => b.dataset.edit === s.id); if(btn) btn.focus({ preventScroll: true }); }
+  else if(addAnother) openStudentModal(null);
 }
 function openCreateClassModal(){
   if(currentRole !== 'admin'){ toast('មុខងារនេះសម្រាប់តែអ្នកគ្រប់គ្រងប៉ុណ្ណោះ។', true); return; }
@@ -1477,6 +1866,7 @@ async function createClass(e){
   const button = $('#createClassBtn');
   button.disabled = true;
   try {
+    if(!await flushSave()) throw new Error('ទិន្នន័យថ្នាក់បច្ចុប្បន្នមិនទាន់បានរក្សាទុក');
     const classData = currentClassId ? defaultData() : normalize(DB);
     classData.meta.className = name;
     const { data, error } = await supabaseClient
@@ -1487,10 +1877,9 @@ async function createClass(e){
     if(error) throw error;
     if(!data || !data.id) throw new Error('The new class was created without a returned ID.');
 
-    currentClassId = data.id;
     closeCreateClassModal();
     toast('បានបង្កើតថ្នាក់ ' + name + ' រួចរាល់');
-    await loadDataFromCloud();
+    await loadDataFromCloud(data.id);
   } catch(error) {
     console.error(error);
     toast('មិនអាចបង្កើតថ្នាក់ថ្មីបានទេ: ' + (error.message || String(error)), true);
@@ -1499,51 +1888,53 @@ async function createClass(e){
   }
 }
 function deleteStudent(id){
-  const s = findStudent(id); if(!s) return;
+  const s = findStudent(id); if(!s) return false;
   if(!confirm('លុបសិស្ស "' + s.name + '"?\nវត្តមាន ពិន្ទុ និងចំណាំក៏នឹងលុបដែរ។')) return;
   DB.students = DB.students.filter(x => x.id !== id);
   for(const d in DB.attendance) { delete DB.attendance[d][id]; if(!Object.keys(DB.attendance[d]).length) delete DB.attendance[d]; }
   for(const a in DB.scores) delete DB.scores[a][id]; for(const t in DB.testScores) delete DB.testScores[t][id]; DB.notes = DB.notes.filter(n => n.studentId !== id);
-  saveDB(); render(); toast('បានលុបសិស្ស');
+  saveDB(); closeModal(); render(); toast('បានលុប ' + s.name);
 }
 
-async function openPublicRanking(){
+function setPublicMessage(text, canRetry){
+  $('#publicRankingMessage').textContent = text;
+  $('#publicRankingRetry').hidden = !canRetry;
+}
+
+async function openPublicRanking(tries){
+  const attempt = Number(tries) || 0;
   $('#publicRankingScreen').hidden = false;
   $('#loginScreen').style.display = 'none';
+  if(!attempt) $('#publicRankingTitle').focus({ preventScroll: true });
   if(!supabaseClient){
-    $('#publicRankingMessage').textContent = 'កំពុងភ្ជាប់ទៅប្រព័ន្ធ…';
-    setTimeout(() => { if(supabaseClient) openPublicRanking(); }, 250);
+    if(attempt >= 40){ setPublicMessage('មិនអាចភ្ជាប់អ៊ីនធឺណិតបានទេ។', true); return; }
+    setPublicMessage('កំពុងភ្ជាប់ទៅប្រព័ន្ធ…');
+    setTimeout(() => { if(!$('#publicRankingScreen').hidden) openPublicRanking(attempt + 1); }, 250);
     return;
   }
-  $('#publicRankingMessage').textContent = 'កំពុងទាញយកបញ្ជីថ្នាក់…';
+  setPublicMessage('កំពុងទាញយកបញ្ជីថ្នាក់…');
+  const sel = $('#publicClassSelect');
   try{
-    let data = null;
-    let error = null;
-    let rpcErrorCode = '';
-    const rpc = await supabaseClient.rpc('get_public_classes');
-    data = rpc.data;
-    error = rpc.error;
-    rpcErrorCode = rpc.error && rpc.error.code ? rpc.error.code : '';
-    if(error){
-      const direct = await supabaseClient.from('classes').select('id,name,data').order('name');
-      data = direct.data;
-      error = direct.error;
-    }
+    // Only the public function is used here. It never returns private student details.
+    const { data, error } = await supabaseClient.rpc('get_public_classes');
     if(error) throw error;
+    const keep = sel.value;
     publicRankingClasses = (data || []).filter(c => c && c.id);
-    $('#publicClassSelect').innerHTML = '<option value="">— ជ្រើសរើសថ្នាក់ —</option>' + publicRankingClasses.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('');
-    if(publicRankingClasses.length) $('#publicRankingMessage').textContent = '';
-    else if(rpcErrorCode === 'PGRST202') $('#publicRankingMessage').textContent = 'មុខងារនេះមិនទាន់ត្រូវបានដំឡើងនៅ Supabase ទេ។ សូមដំណើរការ SQL ក្នុង supabase/public_ranking.sql។';
-    else $('#publicRankingMessage').textContent = 'មិនមានទិន្នន័យថ្នាក់ដែលអាចមើលជា​សាធារណៈទេ។';
+    sel.innerHTML = '<option value="">— ជ្រើសរើសថ្នាក់ —</option>' + publicRankingClasses.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('');
+    sel.disabled = !publicRankingClasses.length;
+    sel.value = publicRankingClasses.length === 1 ? String(publicRankingClasses[0].id) : publicRankingClasses.some(c => String(c.id) === keep) ? keep : '';
+    loadPublicClass(sel.value);
+    if(!publicRankingClasses.length) setPublicMessage('មិនមានទិន្នន័យថ្នាក់ដែលអាចមើលជាសាធារណៈទេ។');
   }catch(e){
     console.error(e);
-    $('#publicRankingMessage').textContent = 'មិនអាចទាញយកបញ្ជីថ្នាក់បានទេ។ សូមដំឡើង get_public_classes និងអនុញ្ញាតការប្រើប្រាស់សម្រាប់ anon។';
+    setPublicMessage('មិនអាចទាញយកបញ្ជីថ្នាក់បានទេ។', true);
   }
 }
 
 function closePublicRanking(){
   $('#publicRankingScreen').hidden = true;
   $('#loginScreen').style.display = 'flex';
+  $('#publicRankingBtn').focus();
 }
 
 function loadPublicClass(classId){
@@ -1553,17 +1944,72 @@ function loadPublicClass(classId){
   const students = publicRankingData ? publicRankingData.students.slice().sort((a,b) => String(a.name||'').localeCompare(String(b.name||''), 'km')) : [];
   $('#publicStudentSelect').disabled = !students.length;
   $('#publicStudentSelect').innerHTML = '<option value="">— ជ្រើសរើសសិស្ស —</option>' + students.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
-  const tests = publicRankingData ? publicRankingData.tests.slice().sort((a,b) => String(a.date||'').localeCompare(String(b.date||''))) : [];
+  const tests = publicRankingData ? publicRankingData.tests.slice().sort((a,b) => String(a.date||'').localeCompare(String(b.date||'')) || String(a.createdAt||'').localeCompare(String(b.createdAt||''))) : [];
   $('#publicTestSelect').disabled = !tests.length;
-  $('#publicTestSelect').innerHTML = '<option value="">— ជ្រើសរើសការប្រឡង —</option>' + tests.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('');
-  if(tests.length) $('#publicTestSelect').value = tests[tests.length - 1].id;
-  $('#publicStudentCard').hidden = true;
-  $('#publicRankingMessage').textContent = publicRankingData && !students.length ? 'ថ្នាក់នេះមិនទាន់មានសិស្សទេ។' : '';
+  $('#publicTestSelect').innerHTML = tests.length
+    ? tests.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('')
+    : '<option value="">— មិនទាន់មានការប្រឡង —</option>';
+  // Start on the newest test that already has scores
+  const scored = tests.filter(t => publicRankTest(t.id).length);
+  const start = scored[scored.length - 1] || tests[tests.length - 1];
+  if(start) $('#publicTestSelect').value = start.id;
+  $('#publicRankSearch').value = '';
+  setPublicMessage(!publicRankingData ? '' : !students.length ? 'ថ្នាក់នេះមិនទាន់មានសិស្សទេ។' : !tests.length ? 'ថ្នាក់នេះមិនទាន់មានការប្រឡងទេ។' : '');
+  $('#publicRankingBody').hidden = !students.length || !tests.length;
+  renderPublicRanking();
+}
+
+function renderPublicRanking(){
+  if(!publicRankingData || $('#publicRankingBody').hidden) return;
+  const test = publicRankingData.tests.find(t => t.id === $('#publicTestSelect').value);
+  const list = test ? publicRankTest(test.id) : [], picked = $('#publicStudentSelect').value;
+  $('#publicRankTitle').textContent = test ? test.name : '';
+  $('#publicRankInfo').textContent = [publicRankingData.meta.className || publicRankingClassName, test && test.date ? fmtDate(test.date) : '', 'មានពិន្ទុ ' + list.length + '/' + publicRankingData.students.length + ' នាក់'].filter(Boolean).join(' · ');
+  $('#publicRankBody').innerHTML = list.map(x =>
+    '<tr data-sid="' + esc(x.s.id) + '"' + (x.s.id === picked ? ' class="on"' : '') + '><td class="pr-no">' + x.rank + '</td>' +
+    '<td><button type="button" aria-pressed="' + (x.s.id === picked) + '">' + esc(x.s.name || '—') + '</button></td>' +
+    '<td class="num pr-total">' + fmtNum(x.r.total) + '</td><td class="num">' + x.r.avg.toFixed(2) + '</td>' +
+    '<td><span class="badge ' + gradeClass(x.r.grade) + '">' + x.r.grade + '</span></td></tr>').join('') +
+    // Students without scores stay findable at the end of the list
+    (!list.length ? '' : publicRankingData.students.filter(s => !list.some(x => x.s.id === s.id)).map(s =>
+      '<tr data-sid="' + esc(s.id) + '"' + (s.id === picked ? ' class="on"' : '') + '><td class="pr-no">—</td><td><button type="button" aria-pressed="' + (s.id === picked) + '">' + esc(s.name || '—') + '</button></td>' +
+      '<td class="num pr-total">—</td><td class="num">—</td><td>—</td></tr>').join(''));
+  filterPublicRanking();
+  renderPublicStudentCard();
+}
+
+function filterPublicRanking(){
+  const q = normKey($('#publicRankSearch').value), rows = $$('#publicRankBody tr');
+  let shown = 0;
+  rows.forEach(tr => { tr.hidden = !!q && !normKey(tr.querySelector('button').textContent).includes(q); if(!tr.hidden) shown++; });
+  $('#publicRankTable').hidden = !shown;
+  $('#publicRankEmpty').hidden = shown > 0;
+  $('#publicRankEmpty').textContent = rows.length ? 'រកមិនឃើញឈ្មោះនេះក្នុងតារាងទេ។' : 'មិនទាន់មានពិន្ទុសម្រាប់ការប្រឡងនេះទេ។';
+}
+
+// The details sit beside the list on a computer and open as a sheet on a phone
+function isPublicSheet(){ return getComputedStyle($('#publicStudentCard')).position === 'fixed'; }
+function closePublicStudent(){
+  const id = $('#publicStudentSelect').value, tr = $$('#publicRankBody tr').find(x => x.dataset.sid === id);
+  pickPublicStudent('');
+  if(tr && !tr.hidden) tr.querySelector('button').focus({ preventScroll: true });
+}
+function pickPublicStudent(id){
+  $('#publicStudentSelect').value = id;
+  $$('#publicRankBody tr').forEach(tr => {
+    const on = tr.dataset.sid === id;
+    tr.classList.toggle('on', on); tr.querySelector('button').setAttribute('aria-pressed', String(on));
+  });
+  renderPublicStudentCard();
+  if(!id) return;
+  if(isPublicSheet()){ $('#publicStudentCard').scrollTop = 0; $('#publicStudentCard').focus({ preventScroll: true }); return; }
+  const card = $('#publicStudentCard'), top = card.getBoundingClientRect().top;
+  if(top < 0 || top > window.innerHeight * 0.6) card.scrollIntoView({ block: 'start' });
 }
 
 function publicGradingCfg(){
   const g = (publicRankingData.meta && publicRankingData.meta.grading) || {};
-  return { divisor: Number(g.divisor) > 0 ? Number(g.divisor) : 14.4, maxAvg: Number(g.maxAvg) > 0 ? Number(g.maxAvg) : 50 };
+  return { divisor: Number(g.divisor) > 0 ? Number(g.divisor) : 9.7, maxAvg: Number(g.maxAvg) > 0 ? Number(g.maxAvg) : 50 };
 }
 
 function publicGrade(avg){
@@ -1581,7 +2027,7 @@ function publicTestResult(testId, studentId){
   });
   if(!entered) return null;
   const avg = Math.round((total / publicGradingCfg().divisor + Number.EPSILON) * 100) / 100;
-  return { total: Math.round((total + Number.EPSILON) * 100) / 100, avg, grade: publicGrade(avg) };
+  return { total: Math.round((total + Number.EPSILON) * 100) / 100, avg, grade: publicGrade(avg), missing: publicRankingData.subjects.length - entered };
 }
 
 function publicRankTest(testId){
@@ -1591,90 +2037,132 @@ function publicRankTest(testId){
   return rows;
 }
 
-function publicIcon(name){
-  const icons = {
-    user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
-    gender:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="14" r="6"/><path d="M14 10l6-6M15 4h5v5"/></svg>',
-    calendar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
-    school:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M8 10h1M15 10h1M8 13h1M15 13h1"/></svg>',
-    score:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V9M10 19V5M16 19v-7M22 19V2"/></svg>',
-    average:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg>',
-    rank:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10l-1 13H8z"/><path d="M7 6H4v3a3 3 0 0 0 3 3M17 6h3v3a3 3 0 0 1-3 3"/></svg>',
-    grade:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 16l4-9 4 9M9.5 13h5"/></svg>',
-    book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>'
-  };
-  return '<span class="public-card-icon">' + (icons[name] || '') + '</span>';
+function renderPublicStudentCard(){
+  const studentId = $('#publicStudentSelect').value, testId = $('#publicTestSelect').value, card = $('#publicStudentCard');
+  const student = publicRankingData && publicRankingData.students.find(s => s.id === studentId);
+  card.classList.toggle('is-empty', !student);
+  if(!student){ card.innerHTML = '<p>ចុចលើឈ្មោះសិស្សក្នុងតារាង ដើម្បីមើលពិន្ទុតាមមុខវិជ្ជា។</p>'; return; }
+  const ranked = publicRankTest(testId), me = ranked.find(x => x.s.id === studentId), r = me && me.r;
+  const row = (publicRankingData.testScores[testId] || {})[studentId] || {};
+  const cfg = publicGradingCfg(), test = publicRankingData.tests.find(t => t.id === testId);
+  const head = '<div class="ps-head"><div><h2>' + esc(student.name || '—') + '</h2><p>' +
+    [student.gender, publicRankingData.meta.className || publicRankingClassName, test && test.name].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
+    '<button class="btn sm" type="button" data-ps-close>បិទ</button></div>';
+  if(!r){ card.innerHTML = head + '<p class="ps-none">សិស្សនេះមិនទាន់មានពិន្ទុសម្រាប់ការប្រឡងនេះទេ។</p>'; return; }
+  const subjects = publicRankingData.subjects.map(subject => {
+    const raw = row[subject], value = raw == null || raw === '' || !isFinite(Number(raw)) ? null : Number(raw), max = subjectMaxPoints(subject);
+    const bar = value != null && max ? '<div class="ps-bar"><span style="width:' + Math.max(0, Math.min(100, value / max * 100)).toFixed(1) + '%"></span></div>' : '';
+    return '<li><span>' + esc(subject) + '</span><b>' + (value == null ? '<small>គ្មានពិន្ទុ</small>' : fmtNum(value) + (max ? '<small> / ' + max + '</small>' : '')) + '</b>' + bar + '</li>';
+  }).join('');
+  card.innerHTML = head +
+    '<dl class="ps-stats">' +
+      '<div class="ps-rank"><dt>ចំណាត់ថ្នាក់</dt><dd>' + me.rank + '<small> / ' + ranked.length + '</small></dd></div>' +
+      '<div><dt>និទ្ទេស</dt><dd><span class="badge ' + gradeClass(r.grade) + '">' + r.grade + '</span></dd></div>' +
+      '<div><dt>មធ្យមភាគ</dt><dd>' + r.avg.toFixed(2) + '<small> / ' + fmtNum(cfg.maxAvg) + '</small></dd></div>' +
+      '<div><dt>ពិន្ទុសរុប</dt><dd>' + fmtNum(r.total) + '</dd></div>' +
+    '</dl>' +
+    (r.missing > 0 ? '<p class="ps-note">ខ្វះពិន្ទុ ' + r.missing + ' មុខវិជ្ជា។ ចំណាត់ថ្នាក់អាចប្រែប្រួល។</p>' : '') +
+    '<h3>ពិន្ទុតាមមុខវិជ្ជា</h3><ul class="ps-subjects">' + subjects + '</ul>';
 }
 
-function renderPublicStudentCard(){
-  const studentId = $('#publicStudentSelect').value;
-  const testId = $('#publicTestSelect').value;
-  const card = $('#publicStudentCard');
-  if(!publicRankingData || !studentId){ card.hidden = true; return; }
-  const student = publicRankingData.students.find(s => String(s.id) === String(studentId));
-  if(!student){ card.hidden = true; return; }
-  const result = testId ? publicTestResult(testId, studentId) : null;
-  const ranked = testId ? publicRankTest(testId).find(x => String(x.s.id) === String(studentId)) : null;
-  const row = testId ? ((publicRankingData.testScores[testId] || {})[studentId] || {}) : {};
-  const name = student.name || '—';
-  const initials = name === '—' ? '?' : name.trim().split(/\s+/).slice(0,2).map(part => part.charAt(0)).join('');
-  const maxSubject = publicGradingCfg().maxAvg;
-  const subjects = publicRankingData.subjects.map(subject => {
-    const raw = row[subject];
-    const value = raw == null || raw === '' ? null : Number(raw);
-    const percent = value != null && isFinite(value) ? Math.max(0, Math.min(100, value / maxSubject * 100)) : 0;
-    return '<div class="public-score-row"><div class="public-score-info"><span>' + esc(subject) + '</span><strong>' + (value == null || !isFinite(value) ? '—' : esc(raw)) + '</strong></div><div class="public-score-bar"><span style="width:' + percent.toFixed(1) + '%"></span></div></div>';
-  }).join('');
-  card.innerHTML =
-    '<div class="public-profile-hero">' +
-      '<div class="public-avatar grade-' + esc(result ? result.grade : 'unknown') + '">' + esc(initials) + '</div>' +
-      '<div class="public-profile-name"><span>ប្រវត្តិសង្ខេបសិស្ស</span><h3>' + esc(name) + '</h3><div class="public-meta"> <span>' + publicIcon('gender') + esc(student.gender || '—') + '</span><span>' + publicIcon('calendar') + esc(student.dob ? fmtDate(student.dob) : '—') + '</span><span>' + publicIcon('school') + esc(publicRankingData.meta.className || publicRankingClassName || '—') + '</span></div></div>' +
-    '</div>' +
-    '<div class="public-kpi-grid">' +
-      '<div class="public-kpi">' + publicIcon('rank') + '<div><span>ចំណាត់ថ្នាក់</span><strong>' + (ranked ? '#' + ranked.rank : '—') + '</strong></div></div>' +
-      '<div class="public-kpi public-kpi-grade"><div class="public-grade-badge grade-' + esc(result ? result.grade : 'unknown') + '"><strong>' + (result ? result.grade : '—') + '</strong><small>និទ្ទេស</small></div></div>' +
-      '<div class="public-kpi">' + publicIcon('score') + '<div><span>ពិន្ទុសរុប</span><strong>' + (result ? fmtNum(result.total) : '—') + '</strong></div></div>' +
-      '<div class="public-kpi">' + publicIcon('average') + '<div><span>មធ្យមភាគ</span><strong>' + (result ? result.avg.toFixed(2) : '—') + '</strong></div></div>' +
-    '</div>' +
-    '<div class="public-subject-head">' + publicIcon('book') + '<div><h3>ពិន្ទុតាមមុខវិជ្ជា</h3><p>' + esc($('#publicTestSelect').selectedOptions[0] ? $('#publicTestSelect').selectedOptions[0].textContent : '') + '</p></div></div>' +
-    '<div class="public-score-grid">' + (subjects || '<div class="public-no-scores">មិនមានមុខវិជ្ជា</div>') + '</div>';
-  card.hidden = false;
+function loginErrorText(e){
+  const m = String((e && e.message) || e);
+  if(/invalid login credentials/i.test(m)) return 'អ៊ីមែល ឬលេខសម្ងាត់មិនត្រឹមត្រូវ។';
+  if(/fetch|network/i.test(m)) return 'មិនអាចភ្ជាប់អ៊ីនធឺណិតបានទេ។ សូមព្យាយាមម្ដងទៀត។';
+  if(/rate|too many/i.test(m)) return 'ព្យាយាមច្រើនដងពេក។ សូមរង់ចាំបន្តិច។';
+  return m;
+}
+// Escape closes the top-most dialog; focus goes back to the button that opened it.
+function setupDialogs(){
+  const dialogs = [['#backupOverlay', closeBackupDialog], ['#letterOverlay', closeLetter], ['#classOverlay', closeCreateClassModal], ['#overlay', cancelStudentModal], ['#honorOverlay', closeHonorRoll]];
+  document.addEventListener('keydown', e => {
+    if(e.key !== 'Escape') return;
+    const open = dialogs.find(([id]) => $(id).classList.contains('open'));
+    if(open) open[1]();
+  });
+  dialogs.forEach(([id]) => {
+    const el = $(id); let opener = null, wasOpen = false;
+    new MutationObserver(() => {
+      const isOpen = el.classList.contains('open');
+      if(isOpen === wasOpen) return;
+      wasOpen = isOpen;
+      if(isOpen) opener = document.activeElement;
+      else if(opener && opener.isConnected) opener.focus({ preventScroll: true });
+    }).observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
 }
 
 // Init listeners
 function setupEventListeners(){
-  $('#publicRankingBtn').addEventListener('click', openPublicRanking);
+  $('#publicRankingBtn').addEventListener('click', () => openPublicRanking());
   $('#publicRankingClose').addEventListener('click', closePublicRanking);
   $('#publicClassSelect').addEventListener('change', e => loadPublicClass(e.target.value));
-  $('#publicStudentSelect').addEventListener('change', renderPublicStudentCard);
-  $('#publicTestSelect').addEventListener('change', renderPublicStudentCard);
-  $('#loginBtn').addEventListener('click', async () => {
+  $('#publicStudentSelect').addEventListener('change', e => pickPublicStudent(e.target.value));
+  $('#publicTestSelect').addEventListener('change', renderPublicRanking);
+  $('#publicRankSearch').addEventListener('input', filterPublicRanking);
+  $('#publicRankingRetry').addEventListener('click', () => openPublicRanking());
+  $('#publicRankBody').addEventListener('click', e => { const tr = e.target.closest('tr'); if(tr) pickPublicStudent(tr.dataset.sid); });
+  $('#publicStudentCard').addEventListener('click', e => {
+    if(e.target.closest('[data-ps-close]')) closePublicStudent();
+  });
+  // Tapping outside the sheet, or Escape, closes it
+  $('#publicRankingScreen').addEventListener('click', e => {
+    if(!$('#publicStudentSelect').value || !isPublicSheet() || e.target.closest('#publicStudentCard')) return;
+    e.stopPropagation(); e.preventDefault(); closePublicStudent();
+  }, true);
+  $('#publicRankingScreen').addEventListener('keydown', e => { if(e.key === 'Escape' && $('#publicStudentSelect').value) closePublicStudent(); });
+  $('#loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
     const email = $('#loginEmail').value.trim(); const password = $('#loginPassword').value;
     const errEl = $('#loginError'); const btn = $('#loginBtn');
     errEl.textContent = '';
-    if(!supabaseClient){ errEl.textContent = 'Cannot connect to Supabase (library failed to load). Check your internet / refresh the page.'; return; }
-    if(!email || !password){ errEl.textContent = 'Please enter email and password.'; return; }
-    btn.textContent = '...'; btn.disabled = true;
+    if(!supabaseClient){ errEl.textContent = 'មិនអាចភ្ជាប់ទៅប្រព័ន្ធបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចផ្ទុកទំព័រឡើងវិញ។'; return; }
+    if(!email || !password){ errEl.textContent = 'សូមបញ្ចូលអ៊ីមែល និងលេខសម្ងាត់។'; $(email ? '#loginPassword' : '#loginEmail').focus(); return; }
+    btn.textContent = 'កំពុងចូល…'; btn.disabled = true;
     try {
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if(error) throw error;
       currentUser = data.user; await loadDataFromCloud();
     } catch(e) {
       console.error(e);
-      errEl.textContent = e.message || String(e);
+      errEl.textContent = loginErrorText(e);
     } finally {
       btn.textContent = 'ចូល (Log In)'; btn.disabled = false;
     }
   });
-  const doLogout = async () => { if(supabaseClient) await supabaseClient.auth.signOut(); location.reload(); };
+  $('#togglePassword').addEventListener('click', () => {
+    const inp = $('#loginPassword'), show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    $('#togglePassword').textContent = show ? 'លាក់' : 'បង្ហាញ';
+    $('#togglePassword').setAttribute('aria-pressed', String(show));
+    inp.focus();
+  });
+  const doLogout = async () => {
+    if(!await flushSave() && !confirm('ទិន្នន័យចុងក្រោយមិនទាន់បានរក្សាទុកទេ។ ចាកចេញ ហើយបោះបង់ការកែប្រែទាំងនោះ?')) return;
+    pendingSave = null; clearTimeout(saveTimer);
+    if(supabaseClient) await supabaseClient.auth.signOut();
+    location.reload();
+  };
   $('#logoutBtn').addEventListener('click', doLogout);
   $('#logoutBtnTop').addEventListener('click', () => { if(confirm('ចាកចេញ?')) doLogout(); });
+  setupSaveGuards();
+  setupDialogs();
+  $('.content').addEventListener('click', e => { 
+    const b = e.target.closest('[data-goto]'); if(!b) return;
+    if(b.dataset.act === 'att-today') UI.attDate = todayStr();
+    if(b.dataset.act === 'latest-test') { UI.activeTest = (latestScoredTest() || {}).id || ''; UI.gradeView = 'ranking'; }
+    go(b.dataset.goto);
+    if(b.dataset.act === 'add-student') openStudentModal(null);
+  });
   setupTableStacking();
   $('#nav').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if(b) go(b.dataset.tab); });
   $('#teachingDeskFrame').addEventListener('load', setupTeachingDeskFrame);
+  window.addEventListener('scroll', fitTeachingDesk, { passive: true });
+  window.addEventListener('resize', fitTeachingDesk);
   window.addEventListener('message', e => {
     const frame = $('#teachingDeskFrame');
     if(!frame || e.source !== frame.contentWindow) return;
+    if(e.data && e.data.type === 'teaching-desk-error'){ toast('មិនអាចរក្សាទុក ឬទាញយកទិន្នន័យបង្រៀនបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត។', true); return; }
     if(!e.data || e.data.type !== 'teaching-desk-snapshot' || !e.data.data) return;
     const data = e.data.data;
     window.__teachingDeskSnapshot = {
@@ -1682,6 +2170,7 @@ function setupEventListeners(){
       sched: Array.isArray(data.sched) ? data.sched : [],
       todos: Array.isArray(data.todos) ? data.todos : []
     };
+    if(e.data.view) markTeachingView(e.data.view);
     if(UI.tab === 'dashboard') renderTeachingDeskSummary();
   });
   $$('#tab-notes [data-td-view]').forEach(button => button.addEventListener('click', () => {
@@ -1689,48 +2178,48 @@ function setupEventListeners(){
     const frame = $('#teachingDeskFrame');
     const target = frame && frame.contentDocument && frame.contentDocument.querySelector('[data-a="go"][data-id="' + view + '"]');
     if(target) target.click();
-    $$('#tab-notes [data-td-view]').forEach(b => {
-      const active = b === button;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
+    markTeachingView(view);
   }));
   
   $('#saveSettingsBtn').addEventListener('click', () => { DB.meta.schoolName = $('#setSchool').value.trim(); DB.meta.className = $('#setClass').value.trim(); DB.meta.schedule = { saturday: $('#setSat').checked, afternoon: $('#setPM').checked }; saveDB(); render(); toast('រក្សាទុករួចរាល់'); });
   $('#addStudentBtn').addEventListener('click', () => openStudentModal(null));
-  $('#modalClose').addEventListener('click', closeModal);
-  $('#modalCancel').addEventListener('click', closeModal);
-  $('#modalSave').addEventListener('click', saveStudentFromModal);
+  $('#modalClose').addEventListener('click', cancelStudentModal);
+  $('#modalCancel').addEventListener('click', cancelStudentModal);
+  $('#studentForm').addEventListener('submit', e => { e.preventDefault(); saveStudentFromModal(false); });
+  $('#modalSaveNext').addEventListener('click', () => saveStudentFromModal(true));
+  $('#modalDelete').addEventListener('click', () => deleteStudent(UI.editingStudentId));
+  $('#studentSort').addEventListener('change', e => { UI.studentSort = e.target.value; renderStudents(); });
+  $('#studentViews').addEventListener('click', e => { const b = e.target.closest('[data-sview]'); if(b){ UI.studentView = b.dataset.sview; renderStudents(); } });
+  $('#csvTemplateBtn').addEventListener('click', () => { download('student-template.csv', '\uFEFF' + CSV_COLUMNS.map(c => c[1]).join(',') + '\r\n', 'text/csv;charset=utf-8'); toast('ទាញយកគំរូរួចរាល់'); });
   $('#classModalClose').addEventListener('click', closeCreateClassModal);
   $('#classModalCancel').addEventListener('click', closeCreateClassModal);
   $('#createClassForm').addEventListener('submit', createClass);
   $('#studentSearch').addEventListener('input', e => { UI.studentSearch = e.target.value; renderStudents(); });
   $('#studentsBody').addEventListener('click', e => {
-    const ed = e.target.closest('[data-edit]'); const del = e.target.closest('[data-del]'); const let_ = e.target.closest('[data-letter]');
-    if(ed) openStudentModal(ed.dataset.edit); if(del) deleteStudent(del.dataset.del); if(let_) openLetter(let_.dataset.letter);
+    const ed = e.target.closest('[data-edit]'); const let_ = e.target.closest('[data-letter]');
+    if(ed) openStudentModal(ed.dataset.edit); if(let_) openLetter(let_.dataset.letter);
   });
   $('#exportCsvBtn').addEventListener('click', exportStudentsCSV);
   
   $('#attDate').addEventListener('change', e => { UI.attDate = e.target.value || todayStr(); renderAttendance(); });
+  $('#attPrev').addEventListener('click', () => shiftAttDate(-1));
+  $('#attNext').addEventListener('click', () => shiftAttDate(1));
+  $('#attToday').addEventListener('click', () => { UI.attDate = todayStr(); renderAttendance(); });
+  $('#attSearch').addEventListener('input', e => { UI.attSearch = e.target.value; renderAttendance(); });
   $('#attBody').addEventListener('click', e => {
-    const btn = e.target.closest('.pcell');
-    if(btn) {
-      const sid = btn.dataset.sid, p = btn.dataset.p;
-      const cur = getStudentPeriod(sid, UI.attDate, p);
-      const next = { P:'A', A:'L', L:'E', E:'P' }[cur];
-      setStudentPeriod(sid, UI.attDate, p, next); saveDB(); renderAttendance(); return;
-    }
-    const q = e.target.closest('[data-quick]');
-    if(q) {
-      const sid = q.dataset.sid; const periods = getPeriodsForDate(UI.attDate, DB.meta); if(!periods.length) return;
-      const action = q.dataset.quick;
-      if(action === 'present') clearStudentDay(sid, UI.attDate);
-      else if(action === 'absent') setStudentDayRange(sid, UI.attDate, periods, 'A');
-      else if(action === 'am') setStudentDayRange(sid, UI.attDate, periods.filter(p=>p.session==='am'), 'A');
-      else if(action === 'pm') setStudentDayRange(sid, UI.attDate, periods.filter(p=>p.session==='pm'), 'A');
-      saveDB(); renderAttendance(); return;
-    }
+    const btn = e.target.closest('.pcell'), q = e.target.closest('[data-quick]');
+    const el = btn || q; if(!el) return;
+    const sid = el.dataset.sid, periods = getPeriodsForDate(UI.attDate, DB.meta);
+    const target = btn ? periods.filter(p => String(p.no) === btn.dataset.p)
+      : q.dataset.quick === 'all' ? periods : periods.filter(p => p.session === q.dataset.quick);
+    if(!target.length) return;
+    // tapping something that already has the chosen status puts it back to present
+    const same = target.every(p => getStudentPeriod(sid, UI.attDate, p.no) === UI.attStatus);
+    setStudentDayRange(sid, UI.attDate, target, same ? 'P' : UI.attStatus);
+    saveDB(); renderAttendanceKeepFocus();
   });
+  $('#attPick').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if(b){ UI.attStatus = b.dataset.st; renderAttendance(); } });
+  $('#attViews').addEventListener('click', e => { const b = e.target.closest('[data-aview]'); if(b){ UI.attView = b.dataset.aview; renderAttendance(); } });
   $('#attClear').addEventListener('click', () => { if(!DB.attendance[UI.attDate]) return; if(!confirm('សម្អាតវត្តមានថ្ងៃ ' + fmtDate(UI.attDate) + '?')) return; delete DB.attendance[UI.attDate]; saveDB(); renderAttendance(); });
   $('#xlsToday').addEventListener('click', exportAttendanceToday);
   $('#xlsMonth').addEventListener('click', exportAttendanceMonth);
@@ -1739,8 +2228,20 @@ function setupEventListeners(){
   // Backup
   $('#exportJsonBtn').addEventListener('click', exportJSON);
   $('#importJsonBtn').addEventListener('click', () => $('#jsonFile').click());
-  $('#jsonFile').addEventListener('change', e => { const f = e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => { importJSON(String(r.result), 'replace'); e.target.value = ''; }; r.readAsText(f, 'utf-8'); });
-  $('#wipeBtn').addEventListener('click', () => { if(!confirm('លុបទិន្នន័យទាំងអស់? មិនអាចត្រឡប់វិញបាន។')) return; DB = defaultData(); saveDB(); render(); toast('លុបទិន្នន័យទាំងអស់'); });
+  $('#jsonFile').addEventListener('change', async e => {
+    const input = e.target, f = input.files[0]; if(!f) return;
+    try { importJSON(await f.text(), f.name); } catch(err){ console.error(err); toast('មិនអាចអានឯកសារនេះបានទេ។', true); }
+    input.value = '';
+  });
+  $('#wipeBtn').addEventListener('click', openWipeDialog);
+  $('#backupDialogBody').addEventListener('input', e => { if(e.target.id === 'wipeWord') $('#backupDialogOk').disabled = e.target.value.trim() !== WIPE_WORD; });
+  $$('[data-bk-close]').forEach(b => b.addEventListener('click', closeBackupDialog));
+  $('#backupForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const action = backupAction;
+    if(!action || $('#backupDialogOk').disabled) return;
+    closeBackupDialog(); action();
+  });
   $('#letterPrintBtn').addEventListener('click', () => printDoc('printing-letter'));
   $('#exportMonthlyReportBtn').addEventListener('click', exportMonthlyStudentReportSample);
   $('#placeChips').addEventListener('click', e => { const b = e.target.closest('[data-place]'); if(!b) return; $('#letterMeetPlace').value = PLACE_OPTS[Number(b.dataset.place)] || ''; saveLetterSettings(); });
@@ -1762,7 +2263,8 @@ function setupEventListeners(){
   });
 
   // Subjects
-  $('#addSubjectBtn').addEventListener('click', () => {
+  $('#subjectForm').addEventListener('submit', e => {
+    e.preventDefault();
     const v = $('#newSubject').value.trim(); if(!v) return;
     if(DB.subjects.includes(v)){ toast('មានមុខវិជ្ជានេះរួចហើយ', true); return; }
     DB.subjects.push(v); $('#newSubject').value = ''; saveDB(); renderGrades(); toast('បានបន្ថែមមុខវិជ្ជា');
@@ -1776,7 +2278,11 @@ function setupEventListeners(){
 
   // Tests & scores
   $('#tType').addEventListener('change', syncTestForm);
-  $('#addTestBtn').addEventListener('click', () => {
+  $('#newTestToggle').addEventListener('click', () => { const open = $('#newTestForm').hidden; toggleNewTest(open); if(open) $('#tType').focus(); });
+  $$('[data-gview]').forEach(b => b.addEventListener('click', () => showGradeView(b.dataset.gview)));
+  $('#scoreSearch').addEventListener('input', e => { UI.scoreSearch = e.target.value; filterScoreRows(); });
+  $('#newTestForm').addEventListener('submit', e => {
+    e.preventDefault();
     const type = $('#tType').value, custom = $('#tCustom').value.trim();
     if(type === 'other' && !custom){ toast('សូមបំពេញឈ្មោះការប្រឡង។', true); $('#tCustom').focus(); return; }
     const name = testName(type, $('#tMonth').value, $('#tSemester').value, custom);
@@ -1786,17 +2292,15 @@ function setupEventListeners(){
     if(type === 'monthly') t.month = Number($('#tMonth').value);
     if(type === 'semester') t.semester = $('#tSemester').value;
     DB.tests.push(t); DB.testScores[t.id] = {}; UI.activeTest = t.id;
-    $('#tCustom').value = ''; saveDB(); renderGrades(); toast('បានបន្ថែមការប្រឡង');
+    $('#tCustom').value = ''; toggleNewTest(false); UI.gradeView = 'scores'; saveDB(); renderGrades(); toast('បានបន្ថែមការប្រឡង');
+    const first = $('#scoreBody .score-input'); if(first) first.focus({ preventScroll: true });
   });
-  $('#testBody').addEventListener('click', e => {
-    const open = e.target.closest('[data-testopen]'), del = e.target.closest('[data-testdel]');
-    if(open){ UI.activeTest = open.dataset.testopen; renderGrades(); $('#scoreCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    if(del){
-      const t = DB.tests.find(x => x.id === del.dataset.testdel); if(!t) return;
-      if(!confirm('លុបការប្រឡង "' + t.name + '" និងពិន្ទុទាំងអស់?')) return;
-      DB.tests = DB.tests.filter(x => x.id !== t.id); delete DB.testScores[t.id];
-      saveDB(); renderGrades();
-    }
+  $('#deleteTestBtn').addEventListener('click', () => {
+    const t = activeTestObj(); if(!t) return;
+    const n = rankTest(t.id).length;
+    if(!confirm('លុបការប្រឡង "' + t.name + '" (' + fmtDate(t.date) + ')' + (n ? '\nពិន្ទុរបស់សិស្ស ' + n + ' នាក់នឹងត្រូវលុបចោល' : '') + '\nមិនអាចត្រឡប់វិញបានទេ។')) return;
+    DB.tests = DB.tests.filter(x => x.id !== t.id); delete DB.testScores[t.id];
+    saveDB(); renderGrades();
   });
   $('#testSelect').addEventListener('change', e => { UI.activeTest = e.target.value; renderScoreGrid(); renderRanking(); });
     const saveGrading = () => {
@@ -1832,6 +2336,7 @@ function setupEventListeners(){
     } else {
       sc[inp.dataset.sid] = sc[inp.dataset.sid] || {}; sc[inp.dataset.sid][sub] = Number(v);
     }
+    inp.classList.toggle('over-max', isOverMax(sub, v));
     const tr = inp.closest('tr'), r = testResult(t.id, inp.dataset.sid);
     tr.querySelector('.r-total').outerHTML = resultCellsHtml(r).split('</td>')[0] + '</td>';
     tr.querySelector('.r-avg').outerHTML = '<td class="r-avg">' + (r ? r.avg.toFixed(2) : '—') + '</td>';
@@ -1839,17 +2344,28 @@ function setupEventListeners(){
     renderRanking();
     saveDB();
   });
-  // Enter moves down to the next student in the same subject column
+  // Enter / Down and Up move between students. Without this, a number field would change the score instead.
   $('#scoreBody').addEventListener('keydown', e => {
-    if(e.key !== 'Enter' || !e.target.classList.contains('score-input')) return;
+    const step = { Enter: 1, ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if(!step || !e.target.classList.contains('score-input')) return;
     e.preventDefault();
-    const next = e.target.closest('tr').nextElementSibling;
-    const target = next && next.querySelector('.score-input[data-sub="' + e.target.dataset.sub + '"]');
-    if(target){ target.focus(); target.select(); } else e.target.blur();
+    let tr = e.target.closest('tr');
+    do { tr = step > 0 ? tr.nextElementSibling : tr.previousElementSibling; } while(tr && tr.hidden);
+    const target = tr && tr.querySelector('.score-input[data-sub="' + e.target.dataset.sub + '"]');
+    if(target){ target.focus(); target.select(); } else if(e.key === 'Enter') e.target.blur();
   });
+  // Scrolling over a selected number field would also change it
+  document.addEventListener('wheel', e => {
+    const el = document.activeElement;
+    if(el && el.type === 'number' && el === e.target) el.blur();
+  }, { passive: true, capture: true });
 
   // Parent invitation letters
-  $('#letterSaveBtn').addEventListener('click', saveLetterSettings);
+  ['#letterThreshold', '#letterScope', '#letterMeetDate', '#letterMeetTime', '#letterMeetPlace', '#letterPrincipal', '#letterSchool', '#letterOffice', '#letterSignPlace', '#letterIssueDate']
+    .forEach(id => $(id).addEventListener('change', saveLetterSettings));
+  $('#letterPrevMonth').addEventListener('click', () => shiftLetterMonth(-1));
+  $('#letterNextMonth').addEventListener('click', () => shiftLetterMonth(1));
+  $('#letterAllBtn').addEventListener('click', () => openLetter(letterCandidates().map(x => x.s.id)));
   $('#letterMonth').addEventListener('change', e => {
     UI.letterMonth = e.target.value || todayStr().slice(0, 7);
     renderLetters();
@@ -1879,14 +2395,48 @@ function setupTableStacking(){
 }
 
 // Minimal CSV parser + importer for students
+const CSV_COLUMNS = [   // field, heading in our files, other headings accepted on import
+  ['studentNo', 'Student ID', 'id', 'student no', 'student no.', 'លេខសម្គាល់', 'អត្តលេខ'],
+  ['name', 'Name', 'student name', 'full name', 'student', 'ឈ្មោះ', 'ឈ្មោះសិស្ស', 'ឈ្មោះពេញ', 'គោត្តនាម និងនាម'],
+  ['gender', 'Gender', 'sex', 'ភេទ'],
+  ['dob', 'Date of Birth', 'dob', 'birthday', 'birth date', 'ថ្ងៃខែឆ្នាំកំណើត', 'ថ្ងៃកំណើត'],
+  ['guardian', 'Guardian', 'parent', 'parents', 'អាណាព្យាបាល', 'មាតាបិតា'],
+  ['phone', 'Phone', 'phone number', 'tel', 'ទូរស័ព្ទ', 'លេខទូរស័ព្ទ'],
+  ['address', 'Address', 'អាសយដ្ឋាន'],
+  ['notes', 'Notes', 'note', 'កំណត់ចំណាំ', 'ចំណាំ']
+];
+function normGender(v){
+  const k = normKey(v).replace(/\.$/, '');
+  if(['f', 'female', 'girl', 'ស', 'ស្រី'].includes(k)) return 'ស្រី';
+  if(['m', 'male', 'boy', 'ប', 'ប្រុស'].includes(k)) return 'ប្រុស';
+  return String(v || '').trim();
+}
+// Returns YYYY-MM-DD, or '' when the text is not a date or could be read two ways. order: 'dmy' | 'mdy' settles 3/4/2012.
+function normDob(v, order){
+  const t = khDigits(v).trim();
+  let y, m, d, x = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/.exec(t);
+  if(x) [, y, m, d] = x.map(Number);
+  else {
+    x = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/.exec(t); if(!x) return '';
+    const a = +x[1], b = +x[2]; y = +x[3];
+    if(a > 12 || a === b || (b <= 12 && order === 'dmy')){ d = a; m = b; }
+    else if(b > 12 || order === 'mdy'){ m = a; d = b; }
+    else return '';
+  }
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? localDateStr(dt) : '';
+}
+// Excel drops the first 0 of a phone number
+function normPhone(v){ const t = String(v || '').trim(); return /^[1-9]\d{7,8}$/.test(t) ? '0' + t : t; }
 function parseCSV(text){
   const rows = []; let row = [], cell = '', q = false;
-  text = text.replace(/^\uFEFF/, '');
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const first = text.split('\n')[0], sep = [',', ';', '\t'].reduce((a, b) => first.split(b).length > first.split(a).length ? b : a);   // Excel may use ; or tab
   for(let i = 0; i < text.length; i++){
     const c = text[i];
     if(q){ if(c === '"'){ if(text[i+1] === '"'){ cell += '"'; i++; } else q = false; } else cell += c; }
     else if(c === '"') q = true;
-    else if(c === ','){ row.push(cell); cell = ''; }
+    else if(c === sep){ row.push(cell); cell = ''; }
     else if(c === '\n'){ row.push(cell); rows.push(row); row = []; cell = ''; }
     else if(c !== '\r') cell += c;
   }
@@ -1894,17 +2444,38 @@ function parseCSV(text){
   return rows.filter(r => r.some(x => x.trim() !== ''));
 }
 function importStudentsCSV(text){
+  if(text.includes('\uFFFD')){ toast('អានអក្សរក្នុងឯកសារមិនបានទេ។ ក្នុង Excel សូមរក្សាទុកជា «CSV UTF-8»។', true); return; }
   const rows = parseCSV(text);
   if(rows.length < 2){ toast('ឯកសារ CSV គ្មានទិន្នន័យ។', true); return; }
-  let added = 0;
+  const head = rows[0].map(normKey), col = {};
+  CSV_COLUMNS.forEach(([field, ...names]) => { col[field] = head.findIndex(h => names.some(n => normKey(n) === h)); });
+  const byHeading = col.name >= 0;
+  if(!byHeading) CSV_COLUMNS.forEach(([field], i) => { col[field] = i; });   // unknown headings: use our own column order
+  const get = (r, f) => col[f] >= 0 ? String(r[col[f]] || '').trim() : '';
+  // Are the dates day/month or month/day? One date with a day above 12 settles it for the file.
+  const parts = rows.slice(1).map(r => /^(\d{1,2})[-\/.](\d{1,2})[-\/.]\d{4}$/.exec(khDigits(get(r, 'dob')))).filter(Boolean);
+  const dmy = parts.some(x => +x[1] > 12), mdy = parts.some(x => +x[2] > 12), order = dmy === mdy ? '' : dmy ? 'dmy' : 'mdy';
+
+  const ids = new Set(DB.students.map(s => normKey(s.studentNo)).filter(Boolean)), names = new Set(DB.students.map(s => normKey(s.name)));
+  const fresh = []; let skipped = 0, oddDates = 0;
   rows.slice(1).forEach(r => {
-    const name = (r[1] || '').trim(); if(!name) return;
-    DB.students.push({ id: uid(), createdAt: new Date().toISOString(),
-      studentNo: (r[0]||'').trim(), name, gender: (r[2]||'').trim(), dob: (r[3]||'').trim(),
-      guardian: (r[4]||'').trim(), phone: (r[5]||'').trim(), address: (r[6]||'').trim(), notes: (r[7]||'').trim() });
-    added++;
+    const name = get(r, 'name'); if(!name) return;
+    const no = get(r, 'studentNo'), idKey = normKey(no);
+    if(idKey ? ids.has(idKey) : names.has(normKey(name))){ skipped++; return; }   // already in the class
+    if(idKey) ids.add(idKey); names.add(normKey(name));
+    const rawDob = get(r, 'dob'), dob = normDob(rawDob, order); if(rawDob && !dob) oddDates++;
+    fresh.push({ id: uid(), createdAt: new Date().toISOString(), studentNo: no, name, gender: normGender(get(r, 'gender')), dob: dob || rawDob,
+      guardian: get(r, 'guardian'), phone: normPhone(get(r, 'phone')), address: get(r, 'address'), notes: get(r, 'notes') });
   });
-  saveDB(); render(); toast('បាននាំចូល ' + added + ' សិស្ស');
+  const skipText = skipped ? 'រំលង ' + skipped + ' នាក់ដែលមានរួចហើយ' : '';
+  if(!fresh.length){ toast('គ្មានសិស្សថ្មីទេ' + (skipText ? ' · ' + skipText : ''), true); return; }
+  const sample = fresh.slice(0, 3).map(s => '• ' + s.name + (s.studentNo ? ' (' + s.studentNo + ')' : '')).join('\n') + (fresh.length > 3 ? '\n…' : '');
+  const ask = ['បន្ថែមសិស្ស ' + fresh.length + ' នាក់ទៅក្នុងថ្នាក់នេះ?\n' + sample, skipText,
+    byHeading ? '' : 'រកចំណងជើងជួរឈរមិនឃើញ ដូច្នេះបានអានតាមលំដាប់៖ លេខសម្គាល់, ឈ្មោះ, ភេទ, ថ្ងៃកំណើត, អាណាព្យាបាល, ទូរស័ព្ទ។ ជួរទី១ មិនត្រូវបាននាំចូលទេ។',
+    oddDates ? 'ថ្ងៃកំណើត ' + oddDates + ' នាក់មិនច្បាស់ — នឹងរក្សាទុកដូចដើម សូមពិនិត្យក្រោយ។' : ''].filter(Boolean).join('\n\n');
+  if(!confirm(ask)) return;
+  DB.students.push(...fresh);
+  saveDB(); render(); toast('បាននាំចូល ' + fresh.length + ' សិស្ស' + (skipText ? ' · ' + skipText : ''));
 }
 function renderRoleBadge() {
   const ROLE_META = {
@@ -1938,10 +2509,14 @@ function syncRoleBadgeVisibility(){
   badge.style.display = ['dashboard', 'backup'].includes(UI.tab) ? '' : 'none';
 }
 
-// Load from Cloud
-// Load from Cloud
-async function loadDataFromCloud() {
-  setSyncStatus('saving');
+// Load from Cloud. currentClassId only changes once the new class has really been loaded,
+// so a failed load leaves the class on screen untouched. Resolves to true on success.
+let loadToken = 0;
+async function loadDataFromCloud(requestedClassId) {
+  const token = ++loadToken;
+  const switching = !!DB;
+  let classId = requestedClassId || currentClassId;
+  setSyncStatus('loading');
 
   // 1. Fetch role and assigned class
   const { data: roleRow, error: roleErr } = await supabaseClient
@@ -1953,13 +2528,14 @@ async function loadDataFromCloud() {
   if (roleErr || !roleRow) {
     toast('គណនីនេះមិនទាន់ត្រូវបានកំណត់តួនាទី (Role) ទេ', true);
     setSyncStatus('error');
-    return;
+    return false;
   }
 
   currentRole = roleRow.role;
   document.body.dataset.role = currentRole;
   renderRoleBadge();
 
+  let adminClasses = [];
   // 2. Determine which class to load
   if (currentRole === 'admin') {
     const { data: allClasses, error: classesErr } = await supabaseClient.from('classes').select('id, name').order('name');
@@ -1967,7 +2543,7 @@ async function loadDataFromCloud() {
       console.error(classesErr);
       toast('មិនអាចទាញយកបញ្ជីថ្នាក់បានទេ', true);
       setSyncStatus('error');
-      return;
+      return false;
     }
     if(!allClasses || !allClasses.length){
       currentClassId = null;
@@ -1981,33 +2557,37 @@ async function loadDataFromCloud() {
       $('#attendanceExportMonth').value = todayStr().slice(0, 7);
       go('dashboard');
       toast('មិនទាន់មានថ្នាក់ទេ។ ចុច + ដើម្បីបង្កើតថ្នាក់ថ្មី។');
-      return;
+      return true;
     }
-    currentClassId = currentClassId || allClasses[0].id;
-    renderAdminClassSwitcher(allClasses);
+    if(!allClasses.some(c => String(c.id) === String(classId))) classId = allClasses[0].id;
+    adminClasses = allClasses;
   } else {
-    currentClassId = roleRow.class_id;
-    if (!currentClassId) {
+    classId = roleRow.class_id;
+    if (!classId) {
       toast('គណនីនេះមិនទាន់ត្រូវបានភ្ជាប់ទៅថ្នាក់រៀនណាមួយទេ (class_id)', true);
       setSyncStatus('error');
-      return;
+      return false;
     }
   }
 
   // 3. Load the shared class data
   const { data: clsRow, error: clsErr } = await supabaseClient
     .from('classes')
-    .select('data')
-    .eq('id', currentClassId)
+    .select('data, updated_at')
+    .eq('id', classId)
     .single();
 
+  if (token !== loadToken) return false;   // a newer load has started
   if (clsErr) {
     toast('មិនអាចទាញយកទិន្នន័យថ្នាក់បានទេ', true);
     setSyncStatus('error');
-    return;
+    return false;
   }
 
+  currentClassId = classId;
+  if(currentRole === 'admin') renderAdminClassSwitcher(adminClasses);
   DB = clsRow && clsRow.data ? normalize(clsRow.data) : defaultData();
+  SYNC = { base: cloneJson(DB), version: clsRow ? clsRow.updated_at : null };
 
   $('#loginScreen').style.display = 'none';
   $('#appContainer').style.display = 'flex';
@@ -2016,8 +2596,26 @@ async function loadDataFromCloud() {
   $('#attDate').value = UI.attDate;
   $('#attendanceExportMonth').value = todayStr().slice(0, 7);
 
-  // 4. Send Class Monitor straight to Attendance; others to Dashboard
-  go(currentRole === 'monitor' ? 'attendance' : 'dashboard');
+  // 4. Send Class Monitor straight to Attendance; others to Dashboard.
+  //    Switching class keeps the tab that is already open.
+  go(switching ? UI.tab : currentRole === 'monitor' ? 'attendance' : 'dashboard');
+  return true;
+}
+async function switchClass(classId){
+  const sel = $('#adminClassSelect');
+  sel.disabled = true;
+  $('.content').classList.add('is-loading');
+  try {
+    if(!await flushSave()){
+      toast('មិនអាចប្ដូរថ្នាក់បានទេ ព្រោះទិន្នន័យថ្នាក់នេះមិនទាន់បានរក្សាទុក។', true);
+      return;
+    }
+    if(!await loadDataFromCloud(classId)) setSyncStatus('saved');   // still on the previous class, nothing unsaved
+  } finally {
+    $('.content').classList.remove('is-loading');
+    sel.disabled = false;
+    sel.value = currentClassId || '';
+  }
 }
 function renderAdminClassSwitcher(classes) {
   let sel = $('#adminClassSelect');
@@ -2026,10 +2624,8 @@ function renderAdminClassSwitcher(classes) {
     sel.id = 'adminClassSelect';
     sel.className = 'input';
     sel.style.cssText = 'width:auto;min-height:34px;padding:4px 10px;font-size:13px;';
-    sel.addEventListener('change', (e) => {
-      currentClassId = e.target.value;
-      loadDataFromCloud();
-    });
+    sel.setAttribute('aria-label', 'ជ្រើសរើសថ្នាក់');
+    sel.addEventListener('change', e => switchClass(e.target.value));
     $('.topbar-actions').prepend(sel);
   }
   sel.innerHTML = classes.length
@@ -2056,17 +2652,20 @@ function renderAdminClassSwitcher(classes) {
 async function checkSession() {
   fillIcons();
   setupEventListeners(); // attach once at boot so the Log In button works before login
+  const box = $('#loginScreen');
   try {
     const supabaseLibrary = await loadSupabaseLibrary();
     supabaseClient = supabaseLibrary.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session) {
       currentUser = session.user;
-      loadDataFromCloud();
+      await loadDataFromCloud();
     }
   } catch(e) {
     console.error(e);
     toast('កំហុសក្នុងការភ្ជាប់ទៅ Cloud', true);
+  } finally {
+    box.classList.remove('is-booting');   // show the form only if nobody is signed in
   }
 }
 
