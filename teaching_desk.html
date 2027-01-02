@@ -353,6 +353,36 @@ button.td-lesson:hover{background:var(--hov)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 </style>
 <script id="supabase-sdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous" async></script>
+<!-- Inside the school site, use the site's colours and its own menu -->
+<style id="school-management-theme" media="not all">
+:root{--bg:#f7f8fb;--surf:#fff;--ink:#0f172a;--mut:#64748b;--acc:#4f46e5;--acc-t:#3730a3;--err:#ef4444;--focus:#4f46e5;--ctrl:#d4dae4;--soft:#eef2ff;--primary-soft:#eef2ff;--line:#e6eaf1;--hov:#eef2ff;--font:'Kantumruy Pro','Noto Sans Khmer','Khmer OS Battambang',system-ui,-apple-system,'Segoe UI',sans-serif}
+body{background:var(--bg);font-family:var(--font);color:var(--ink)}
+.app{display:block;min-height:0}
+.app>aside{display:none}
+main#main{max-width:none;margin:0;padding:2px 2px 16px}
+#main>.grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));width:100%}
+.teaching-lesson-grid{align-items:stretch;padding-top:16px}
+.teaching-lesson-grid>.card{display:flex;flex-direction:column;min-width:0}
+.teaching-lesson-title{font-size:17px;line-height:1.5;margin:8px 0 2px}
+.teaching-lesson-grid>.card>.bar:last-child{margin-top:auto}
+.item-actions{gap:8px;margin-top:20px;padding-top:4px;flex-wrap:wrap}
+.item-actions .btn{min-height:36px;padding:7px 12px;font-size:13px;justify-content:center}
+.item-actions .btn.ghost{background:#fff;color:#334155;border-color:#d4dae4}
+h1,h2,h3,.card-title,.section-title{font-family:var(--font);font-weight:600;color:var(--ink)}
+h1{font-size:20px;line-height:1.5;letter-spacing:0;margin:0}
+.ov{top:var(--vt,0);bottom:auto;height:var(--vh,100%)}
+.md{max-height:100%}.md.md-preview{height:100%}.pv-frame{min-height:0}.pv-img-wrap img{max-height:none}
+main>.sub{margin:0;color:var(--mut);font-size:13px}
+.card{border-radius:14px}
+main>.card h2{font-size:18px;line-height:1.45;margin:8px 0 2px}
+main>.card small{display:block;color:var(--mut);font-size:13px}
+.bar{gap:8px}
+.btn{background:#4f46e5;border-radius:10px;font-weight:500}.btn.ghost{background:#fff;color:#0f172a;border-color:#d4dae4}
+input,select,textarea{background:#fff;border-color:#d4dae4}
+.tag{background:#eef2ff;color:#475569}.banner{background:#eef2ff}
+@media (max-width:700px){#main>.grid{grid-template-columns:1fr}.teaching-lesson-grid{padding-top:10px}}
+</style>
+<script>if(window.parent!==window){document.documentElement.dataset.theme='light';document.getElementById('school-management-theme').media='all'}</script>
 </head>
 <body>
 <div class="app">
